@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+dataset/
+reports/renders/*.png
+!reports/renders/m0_*.png
+!reports/renders/m3_*.png
+runs/
+checkpoints/
+cache/
+

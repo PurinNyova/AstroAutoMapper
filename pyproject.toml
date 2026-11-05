@@ -1,0 +1,35 @@
+[project]
+name = "astromapper"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "PurinNyova", email = "FionaSherleen2005@outlook.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "librosa>=0.11.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.4.6",
+    "pytest>=9.2.0",
+    "pyyaml>=6.0.3",
+    "soundfile>=0.14.0",
+    "tensorboard>=2.21.0",
+    "torch>=2.11.0",
+    "torchaudio>=2.11.0",
+]
+
+
+
+
+[build-system]
+requires = ["uv_build>=0.12.8,<0.13.0"]
+build-backend = "uv_build"
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
