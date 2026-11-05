@@ -87,3 +87,15 @@ def test_rotation_and_mirror():
     # 8 rotations return identity; mirror twice is identity
     assert charts_equal(transform(transform(ch, 5), 3), ch) is None
     assert charts_equal(transform(transform(ch, 0, True), 0, True), ch) is None
+
+
+def test_serializer_simaisharp_layout():
+    # SimaiSharp rejects {N}/(bpm) directly after a note, and reads "E" + next char as a sensor
+    from astromapper.simai import parse_chart, serialize_chart, charts_equal
+    import re
+    src = "(120){4}1,{16}2,,3,(140){8}4,,E(160),"
+    ch = parse_chart(src)
+    s = serialize_chart(ch)
+    assert not re.search(r"[0-9a-zA-Z\]][({]", s.replace("E", "")), s
+    assert s.endswith("E")
+    assert charts_equal(ch, parse_chart(s)) is None

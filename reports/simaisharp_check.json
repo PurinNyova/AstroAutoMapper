@@ -1,0 +1,33 @@
+{
+ "corpus_original": {
+  "charts": 7747,
+  "ok": 7742,
+  "rate": 0.9993545888731121,
+  "errors": {
+   "IndexOutOfRangeException": 1,
+   "UnexpectedCharacterException": 2,
+   "UnsupportedSyntaxException": 2
+  },
+  "examples": [
+   [
+    "dataset\\INFiNiTE ENERZY -Overdoze-\\maidata.txt",
+    "(file)"
+   ],
+   [
+    "dataset\\[\u594f] \u6d17\u8133 [1P]\\maidata.txt",
+    "inote_7"
+   ],
+   [
+    "dataset\\\u308b\u308d\u3046\u3089\u3093\u308b\\maidata.txt",
+    "inote_3"
+   ]
+  ]
+ },
+ "corpus_reserialized": {
+  "charts": 7647,
+  "ok": 7647,
+  "rate": 1.0,
+  "errors": {},
+  "examples": []
+ }
+}

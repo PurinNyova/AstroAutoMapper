@@ -432,34 +432,44 @@ def serialize_chart(ch: Chart) -> str:
     if ch.end is not None:
         anchors.append((ch.end, 2, None))
     anchors.sort(key=lambda a: (round(a[0], 6), a[1]))
+    if ch.end is not None:
+        # SimaiSharp's lexer reads E+next char as a sensor, so E must be the last character. Tempo changes
+        # at/after E affect nothing; drop them.
+        anchors = [a for a in anchors if a[1] == 2 or a[0] < ch.end - 1e-6] if anchors[-1][1] != 2 else anchors
+    # Layout per anchor: [(bpm)] [{N}] note-text ,,,  -- SimaiSharp rejects (bpm)/{N} directly after a note,
+    # so the divisor for the gap that follows an anchor is written before the anchor's own text.
     out: list[str] = []
     t_now, bpm, div = 0.0, None, None
-    for t, kind, obj in anchors:
-        gap = t - t_now
-        if gap > 1e-6:
-            f = _frac(gap * bpm / 240.0, 1536) or _frac(gap * bpm / 240.0, 100000, 1e-7)
-            if f is not None:
-                n, k = f.denominator, f.numerator
-                if n != div:
-                    out.append(f"{{{n}}}")
-                    div = n
-                out.append("," * k)
-                t_now += float(f) * 240.0 / bpm   # track emitted time so rounding never accumulates
-            else:
-                out.append(f"{{#{_fmt(gap)}}},")
-                div = None
-                t_now += float(_fmt(gap))
+    for i, (t, kind, obj) in enumerate(anchors):
         if kind == 0:
             bpm = obj
             out.append(f"({_fmt(bpm)})")
             if div is None:
                 out.append("{4}")
                 div = 4
-        elif kind == 1:
-            sep = "`" if obj.broken else "/"
-            out.append(sep.join(note_str(n, bpm) for n in obj.notes))
-        else:
+            if i + 1 < len(anchors) and abs(anchors[i + 1][0] - t) < 1e-6:
+                continue   # a note/end at the same instant carries the steps
+        steps = ""
+        if i + 1 < len(anchors):
+            gap = anchors[i + 1][0] - t_now
+            if gap > 1e-6:
+                f = _frac(gap * bpm / 240.0, 1536) or _frac(gap * bpm / 240.0, 100000, 1e-7)
+                if f is not None:
+                    if f.denominator != div:
+                        out.append(f"{{{f.denominator}}}")
+                        div = f.denominator
+                    steps = "," * f.numerator
+                    t_now += float(f) * 240.0 / bpm   # track emitted time so rounding never accumulates
+                else:
+                    out.append(f"{{#{_fmt(gap)}}}")
+                    div = None
+                    steps = ","
+                    t_now += float(_fmt(gap))
+        if kind == 1:
+            out.append(("`" if obj.broken else "/").join(note_str(n, bpm) for n in obj.notes))
+        elif kind == 2:
             out.append("E")
+        out.append(steps)
     text = "".join(out)
     if ch.end is None:
         text += ","

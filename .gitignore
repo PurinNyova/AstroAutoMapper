@@ -19,3 +19,7 @@ cache/
 
 cache_log.txt
 runs_*_log.txt
+!reports/renders/m4_*.png
+examples/
+tools/simaicheck/bin/
+tools/simaicheck/obj/
