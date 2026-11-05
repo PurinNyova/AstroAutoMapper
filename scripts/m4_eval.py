@@ -48,7 +48,7 @@ def f1(est, ref, tol):
     return 2 * hit / (len(est) + len(ref))
 
 
-rows, ref_hist, gen_hist = [], np.zeros(len(TYPES)), np.zeros(len(TYPES))
+rows, ref_hist, gen_hist, gen_texts = [], np.zeros(len(TYPES)), np.zeros(len(TYPES)), []
 for c in charts[:n]:
     mel = torch.load(f"cache/mel/{c['sid']}.pt")
     ref = T.events_to_chart(sorted(c["events"].items()), c["bpms"])
@@ -64,6 +64,7 @@ for c in charts[:n]:
         valid = charts_equal(parse_chart(txt), gen) is None
     except Exception:
         valid = False
+    gen_texts.append(txt)
     r_on = np.array([first + g.time for g in ref.groups]); g_on = np.array([first + g.time for g in gen.groups])
     r_b = np.array([g.beat for g in ref.groups]); g_b = np.array([g.beat for g in gen.groups])
     ng = sum(len(g.notes) for g in gen.groups); nr = sum(len(g.notes) for g in ref.groups)
@@ -79,9 +80,17 @@ for c in charts[:n]:
     print(len(rows), c["song"].encode("ascii", "replace").decode()[:30], c["level"],
           {k: round(v, 3) if isinstance(v, float) else v for k, v in row.items() if k not in ("song",)}, flush=True)
 
+# ground truth validity: SimaiSharp (AstroDX's parser) on every generated chart
+import pathlib, subprocess, tempfile
+from astromapper.simai import write_maidata
+td = pathlib.Path(tempfile.mkdtemp())
+for i, t in enumerate(gen_texts):
+    (td / str(i)).mkdir(); (td / str(i) / "maidata.txt").write_text(write_maidata([("inote_5", t)]), encoding="utf-8")
+ss = subprocess.run(["tools/simaicheck/bin/out/simaicheck.exe", str(td)], capture_output=True, text=True).stdout
+ss_ok = [json.loads(l)["ok"] for l in ss.splitlines() if l.startswith("{")]
 lv = [(level_num(r["level"]) or 0) + (0.5 if str(r["level"]).endswith("+") else 0) for r in rows]
 mean = lambda k: float(np.mean([r[k] for r in rows if r[k] is not None])) if any(r[k] is not None for r in rows) else None
-summ = dict(n=len(rows), timing="M1 estimated" if use_m1 else "chart tempo map", validity=mean("valid"),
+summ = dict(n=len(rows), timing="M1 estimated" if use_m1 else "chart tempo map", validity=mean("valid"), validity_simaisharp=float(np.mean(ss_ok)) if len(ss_ok) == len(rows) else None,
             onset_f1_50ms=mean("f1_50ms"), onset_f1_1_16_beat=mean("f1_beat16"),
             type_js_per_chart=mean("type_js"), type_js_pooled=js(gen_hist, ref_hist),
             type_share_gen=dict(zip(TYPES, (gen_hist / gen_hist[:5].sum()).round(4).tolist())),

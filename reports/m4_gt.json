@@ -1,0 +1,92 @@
+{
+ "summary": {
+  "n": 3,
+  "timing": "chart tempo map",
+  "validity": 1.0,
+  "validity_simaisharp": 1.0,
+  "onset_f1_50ms": 0.665133471459504,
+  "onset_f1_1_16_beat": 0.665133471459504,
+  "type_js_per_chart": 0.11094104771675269,
+  "type_js_pooled": 0.09394586458440796,
+  "type_share_gen": {
+   "tap": 0.979,
+   "hold": 0.013,
+   "slide": 0.008,
+   "touch": 0.0,
+   "touch_hold": 0.0,
+   "brk": 0.012,
+   "ex": 0.008,
+   "firework": 0.0
+  },
+  "type_share_ref": {
+   "tap": 0.7941,
+   "hold": 0.076,
+   "slide": 0.098,
+   "touch": 0.0319,
+   "touch_hold": 0.0,
+   "brk": 0.0576,
+   "ex": 0.0551,
+   "firework": 0.0025
+  },
+  "density_level_spearman_gen": 1.0,
+  "density_level_spearman_ref": 1.0,
+  "nps_ratio_gen_over_ref": 1.1188800865863122,
+  "playability_viol_per_note_gen": 0.0,
+  "playability_viol_per_note_ref": 0.0,
+  "density_flag_rate_gen": 0.0,
+  "secs_per_chart": 18.635738770167034
+ },
+ "rows": [
+  {
+   "song": "物凄い勢いでけーねが物凄いうた",
+   "slot": 4,
+   "level": "9+",
+   "valid": true,
+   "notes_gen": 555,
+   "notes_ref": 334,
+   "f1_50ms": 0.7871939736346516,
+   "f1_beat16": 0.7871939736346516,
+   "nps_gen": 5.625,
+   "nps_ref": 3.385135135135135,
+   "type_js": 0.0954343630791892,
+   "viol_gen": 0.0,
+   "viol_ref": 0.0,
+   "density_flag_gen": false,
+   "secs": 30.710439205169678
+  },
+  {
+   "song": "電光石火",
+   "slot": 2,
+   "level": "5",
+   "valid": true,
+   "notes_gen": 92,
+   "notes_ref": 189,
+   "f1_50ms": 0.466403162055336,
+   "f1_beat16": 0.466403162055336,
+   "nps_gen": 0.6931506849315069,
+   "nps_ref": 1.4239726027397261,
+   "type_js": 0.12274304867439151,
+   "viol_gen": 0.0,
+   "viol_ref": 0.0,
+   "density_flag_gen": false,
+   "secs": 5.499126195907593
+  },
+  {
+   "song": "ステップアンドライム",
+   "slot": 3,
+   "level": "7",
+   "valid": true,
+   "notes_gen": 354,
+   "notes_ref": 293,
+   "f1_50ms": 0.7418032786885246,
+   "f1_beat16": 0.7418032786885246,
+   "nps_gen": 2.406578947368421,
+   "nps_ref": 1.9918859649122806,
+   "type_js": 0.11464573139667739,
+   "viol_gen": 0.0,
+   "viol_ref": 0.0,
+   "density_flag_gen": false,
+   "secs": 19.697650909423828
+  }
+ ]
+}
