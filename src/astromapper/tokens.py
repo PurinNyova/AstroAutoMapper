@@ -17,6 +17,7 @@ TPB = 24                 # ticks per beat
 W_BEATS = 16
 W = W_BEATS * TPB        # ticks per window
 MAX_DUR_B = 32
+MAX_GROUP = 4            # notes per instant at generation; corpus: 99.8% of groups have <= 2
 
 LEVELS = [str(i) for i in range(0, 16)] + [f"{i}+" for i in range(1, 16)]
 CHARTERS = json.loads((pathlib.Path(__file__).parent / "charters.json").read_text(encoding="utf-8"))
@@ -243,7 +244,7 @@ class Grammar:
         self.done = False
 
     def _end_ok(self) -> list[int]:
-        return [EACH] + self._times() + [EOS]
+        return ([EACH] if len(self.used) < MAX_GROUP else []) + self._times() + [EOS]
 
     def _times(self) -> list[int]:
         lo = max(self.t + 1, self.min_time)

@@ -48,6 +48,8 @@ class Mapper(nn.Module):
         self.bridge = nn.Linear(self.enc.d, d) if self.enc.d != d else nn.Identity()
         self.tok = nn.Embedding(T.V, d)
         self.pos = nn.Embedding(max_len, d)
+        for e in (self.tok, self.pos):   # tied output head: N(0,1) init gives logit std ~sqrt(d)
+            nn.init.normal_(e.weight, std=0.02)
         layer = nn.TransformerDecoderLayer(d, heads, 4 * d, dropout, batch_first=True, norm_first=True, activation="gelu")
         self.dec = nn.TransformerDecoder(layer, layers)
         self.norm = nn.LayerNorm(d)
