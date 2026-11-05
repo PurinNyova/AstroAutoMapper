@@ -18,3 +18,4 @@ checkpoints/
 cache/
 
 cache_log.txt
+runs_*_log.txt
