@@ -34,6 +34,10 @@ if (out / "last.pt").exists():
     model.load_state_dict(ck["model"]); opt.load_state_dict(ck["opt"]); step = ck["step"]
     random.setstate(ck["py_rng"]); torch.set_rng_state(ck["torch_rng"])
     print("resumed at", step)
+if cfg.get("wandb", True):
+    import wandb   # mirrors every TensorBoard scalar; same id on resume continues the same run
+    wandb.init(project=cfg.get("wandb_project", "astromapper"), name=out.name, id=f"{out.name}-s{cfg['seed']}",
+               resume="allow", config=cfg, dir=str(out), sync_tensorboard=True)
 tb = SummaryWriter(out / "tb")
 
 
