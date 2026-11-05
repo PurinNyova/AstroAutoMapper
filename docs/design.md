@@ -31,14 +31,14 @@ Durations (holds, slide traces) use the same 1/24-beat unit. 99.1% of holds and 
 
 ## 3. Windowing
 
-- **Generation window: 8 beats** (2 measures). Notes per 8-beat window: p50 = 8, p90 = 17, p99 = 28, p99.9 = 39.
-- **Audio window:** from 2 beats before the window start to 2 beats after its end. Capped at 1024 mel frames (10.24 s). This covers 12 beats at any BPM ≥ 71. Below that, the window drops to 4 beats.
+- **Generation window: 16 beats** (4 measures; chosen in review). Measured per 8 beats: p50 = 8, p99 = 28, p99.9 = 39 notes, so ~2x per 16-beat window.
+- **Audio window:** from 2 beats before the window start to 2 beats after its end. Capped at 3000 mel frames (30 s, Whisper-base positional limit). This covers 20 beats at any BPM >= 40.
 - **Previous-window context:** the previous window's tokens, with times shifted to negative-time tokens. Prefix layout: `[prefix] SEP_CTX prev-tokens SEP_GEN`.
 - **State across windows:** active holds and slides are carried from window to window (for the masks), and notes are not duplicated across windows. A note belongs to the window containing its start.
-- **Sequence lengths:** decoder sequences are at most 1024 tokens. A typical sequence (prev + current) is under 300.
+- **Sequence lengths:** decoder sequences are capped at 1536 tokens; previous-window context is truncated from the left to fit.
 - **Beat-phase embedding:** each encoder frame gets sin/cos of beat phase and measure phase, computed from the tempo map. This tells the audio side where the grid lies, which the beat-quantized output needs. BPM changes need no tokens: time is counted in beats, and the tempo map converts beats to seconds on output.
 
-## 4. Vocabulary (~385 tokens)
+## 4. Vocabulary (~580 tokens)
 
 | group | tokens | n |
 |---|---|---|
@@ -47,7 +47,7 @@ Durations (holds, slide traces) use the same 1/24-beat unit. 99.1% of holds and 
 | level | LV_1, LV_1+, …, LV_15 (from `&lv_N`, e.g. "13+") + LV_UNK (宴 etc.) | 30 |
 | charter | top 27 `&des` values (each ≥30 charts, together 7135/7747 charts) + CHARTER_UNK | 28 |
 | touch flag | TOUCH_ON / TOUCH_OFF | 2 |
-| time | TIME_0..191 (1/24 beat within the window); NEG_TIME for context reuses the same ids after SEP_CTX | 192 |
+| time | TIME_0..383 (1/24 beat within the 16-beat window); context tokens reuse the same ids after SEP_CTX | 384 |
 | note type | TAP HOLD STAR TOUCH TOUCH_HOLD | 5 |
 | position | BTN_1..8, A1..8, B1..8, C, D1..8, E1..8 (plain classification) | 41 |
 | flags | BREAK EX FIREWORK | 3 |
@@ -129,3 +129,8 @@ Geometry is **absolute**. END and MID are real buttons, and the shape token carr
 2. **Lossy simplifications.** Are the cuts in §4 acceptable?
 3. **Utage (slot 7, 159 charts).** Exclude from training (recommended), or keep it behind its SLOT token?
 4. **Window length.** 8 beats generated, with 2 beats of audio on each side?
+
+## 8. Review decisions (2026-11-05)
+
+1/96-measure grid; all lossy cuts accepted; Utage excluded; 16-beat windows; Whisper-base vs from-scratch conformer.
+

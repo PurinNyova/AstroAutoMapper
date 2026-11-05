@@ -1,0 +1,11 @@
+out: runs/conformer
+encoder: conformer
+seed: 0
+steps: 30000
+warmup: 2000
+batch: 24
+lr: 3.0e-4
+enc_lr_mult: 1.0
+freeze_enc_steps: 0
+eval_every: 2000
+model: {d: 512, layers: 6, heads: 8}
