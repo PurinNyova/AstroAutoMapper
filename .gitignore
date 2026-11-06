@@ -23,3 +23,6 @@ runs_*_log.txt
 examples/
 tools/simaicheck/bin/
 tools/simaicheck/obj/
+
+custom/
+*.zip
