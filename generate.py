@@ -30,7 +30,9 @@ a = ap.parse_args()
 dev = "cuda" if torch.cuda.is_available() else "cpu"
 audio = pathlib.Path(a.audio)
 if a.bpm:
-    segs, first = [(0.0, a.bpm)], a.first or 0.0
+    if a.bpm != round(a.bpm):
+        print(f"warning: --bpm {a.bpm:g} is not whole; rounded to {round(a.bpm)}")
+    segs, first = [(0.0, float(round(a.bpm)))], a.first or 0.0
 else:
     segs, first = timing.estimate(str(audio))
     if a.first is not None:

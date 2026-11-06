@@ -67,6 +67,12 @@ def fit_tempo(b: np.ndarray, d: np.ndarray, min_r: float = 0.85, min_beats: int 
         if out and out[-1][1] == bpm:
             continue
         out.append((float(t), bpm))
+    # make each segment span a whole number of its own beats so the next segment starts on the chart's beat grid
+    # (otherwise every later section is offset by the fractional remainder); costs a non-integer BPM per changed segment
+    for j in range(len(out) - 1):
+        (t0, bpm), t1 = out[j], out[j + 1][0]
+        n = max(1, round((t1 - t0) * bpm / 60))
+        out[j] = (t0, round(60 * n / (t1 - t0), 3))
     # first = a downbeat on the first segment's grid, moved back by whole bars to [0, bar)
     phase0, bpm0 = out[0]
     T0 = 60.0 / bpm0
