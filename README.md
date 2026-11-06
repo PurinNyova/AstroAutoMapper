@@ -14,9 +14,35 @@ uv run python generate.py song.mp3 --level 13+ --slot master --out out_dir/
 uv run python generate.py song.mp3 --level 12 --slot expert --bpm 180 --first 0.12 --no-touch --out out_dir/
 ```
 
-Options: `--slot easy|basic|advanced|expert|master|remaster`, `--charter NAME` (style token, see
-`src/astromapper/charters.json`), `--seed`, `--temperature`, `--checkpoint` (default `checkpoints/best.pt`).
-Non-mp3 input is converted with ffmpeg when available. Requires an NVIDIA GPU for reasonable speed.
+### Inference
+
+```powershell
+uv run python generate.py song.mp3 --level 13 --slot master --title "Song Name" --artist "Artist" --out out/SongName
+```
+
+1. **Timing.** Without `--bpm`, Beat This! finds the beats and fits a tempo map (printed as `timing: first=... bpm=[...]`).
+   Check this line. A long list of BPMs, or a value at half/double the real tempo, is a detection error and the
+   notes will drift or play at the wrong speed. Fix it by passing `--bpm` (constant tempo) and `--first` (seconds of
+   audio at a downbeat; defaults to 0 when `--bpm` is given alone). Try double or half the detected BPM if the
+   notes feel too slow or too fast.
+2. **Generation.** The model writes the chart in 16-beat windows, conditioned on `--level`, `--slot` and the audio.
+   `--level` takes the in-game form (`12`, `12+`, `13`). `--seed` and `--temperature` (default 0.9) change the variation:
+   a new seed gives a different chart, lower temperature gives safer, more repetitive patterns. `--no-touch`
+   suppresses touch notes. `--charter` picks a style token from `src/astromapper/charters.json` (optional).
+3. **Validation.** The output is re-parsed before it is written, so an invalid chart raises instead of being saved.
+   The final line reports the note count and heuristic playability flags (`slide_tap`, `hands`, `jack`). Flags are
+   warnings about awkward spots, not errors; try another `--seed` if there are many.
+4. **Output.** `out/` gets `maidata.txt`, `track.mp3` (non-mp3 input is converted with ffmpeg) and a placeholder
+   `bg.png` if none exists. `--title` defaults to the audio filename stem, so pass it.
+   Do not point `--out` at the folder holding the input audio: the copy to `track.mp3` fails with `SameFileError`
+   (after `maidata.txt` is already written).
+
+Other options: `--checkpoint` (default `checkpoints/best.pt`; e.g. `runs/whisper_l/best.pt` for the optional 2x model once
+trained; its size is read from the checkpoint). A CUDA GPU is used when available; CPU works but is slow.
+
+To load the chart in AstroDX, put the song in its own folder with `maidata.txt`, `track.mp3`, `bg.jpg|png` and optionally
+`pv.mp4`, zip the folder (so the folder is the zip root) and rename it `.adx`. Always play-test: only syntax
+validity (SimaiSharp) is checked automatically, not feel.
 
 ## Reproduce
 
