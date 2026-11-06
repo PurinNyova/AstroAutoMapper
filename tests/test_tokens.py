@@ -44,3 +44,15 @@ def test_mask_rules():
     for t in ("T_0", "TAP", "P_2", "EACH", "TAP"):
         g3.step(T.ID[t])
     assert T.ID["P_2"] not in g3.allowed()          # no two notes on one button
+
+
+def test_max_repeat_bars():
+    from astromapper.generate import max_repeat_bars
+    bar = 4 * T.TPB
+    ev = {i * bar: [[1]] for i in range(6)}                  # 6 identical bars
+    assert max_repeat_bars(ev) == 6
+    for i, n in ((3, 2), (4, 3), (5, 4)):                    # bars 3-5 all different
+        ev[i * bar] = [[n]]
+    assert max_repeat_bars(ev) == 3
+    assert max_repeat_bars(ev, from_bar=5) == 0              # only stretches reaching bar 5
+    assert max_repeat_bars({}) == 0

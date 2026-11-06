@@ -24,6 +24,8 @@ ap.add_argument("--artist", default="")
 ap.add_argument("--checkpoint", default="checkpoints/best.pt")
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--temperature", type=float, default=0.9)
+ap.add_argument("--max-repeat", type=int, default=0,
+                help="resample windows that repeat the same bars for more than N bars (human p99: 8). 0 = off")
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
 
@@ -43,7 +45,7 @@ print(f"timing: first={first:.3f}s bpm={[s[1] for s in segs]}")
 mel = log_mel(load_audio(audio), dev)
 model = load_model(a.checkpoint, dev)
 ch = generate(model, mel, bpms, first, SLOTS[a.slot], a.level, not a.no_touch, a.charter,
-              temperature=a.temperature, seed=a.seed, device=dev)
+              temperature=a.temperature, seed=a.seed, device=dev, max_repeat=a.max_repeat)
 text = serialize_chart(ch)
 parse_chart(text)  # must re-parse; raises on invalid output
 slot = SLOTS[a.slot]

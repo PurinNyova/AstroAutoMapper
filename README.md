@@ -29,6 +29,8 @@ uv run python generate.py song.mp3 --level 13 --slot master --title "Song Name" 
    `--level` takes the in-game form (`12`, `12+`, `13`). `--seed` and `--temperature` (default 0.9) change the variation:
    a new seed gives a different chart, lower temperature gives safer, more repetitive patterns. `--no-touch`
    suppresses touch notes. `--charter` picks a style token from `src/astromapper/charters.json` (optional).
+   `--max-repeat 6` resamples a window (up to 8 tries, slightly hotter each time) when it makes the chart repeat the
+   same bars for more than 6 bars in a row (human charts: median 3, p99 8). Off by default.
 3. **Validation.** The output is re-parsed before it is written, so an invalid chart raises instead of being saved.
    The final line reports the note count and heuristic playability flags (`slide_tap`, `hands`, `jack`). Flags are
    warnings about awkward spots, not errors; try another `--seed` if there are many.

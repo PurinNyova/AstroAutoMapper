@@ -30,10 +30,32 @@ def segs_to_bpms(segs: list[tuple[float, float]]) -> list[tuple[float, float, fl
     return out
 
 
+def max_repeat_bars(ev: dict[int, list[list[int]]], from_bar: int = 0) -> int:
+    """Longest stretch (in bars) where every bar exactly repeats the bar 1, 2 or 4 bars earlier, counting only
+    stretches that reach bar `from_bar` or later. Human charts: median 3, p90 6, p99 8."""
+    bar = 4 * T.TPB
+    bars: dict[int, set] = {}
+    for k, notes in ev.items():
+        bars.setdefault(k // bar, set()).add((k % bar, tuple(sorted(map(tuple, notes)))))
+    if not bars:
+        return 0
+    B = [frozenset(bars.get(i, ())) for i in range(max(bars) + 1)]
+    best = 0
+    for p in (1, 2, 4):
+        run = 0
+        for i in range(p, len(B)):
+            run = run + 1 if B[i] and B[i] == B[i - p] else 0
+            if run and i >= from_bar:
+                best = max(best, run + p)
+    return best
+
+
 @torch.no_grad()
 def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, level: str, touch: bool,
              des: str | None = None, temperature: float = 0.9, top_p: float = 0.95, seed: int = 0,
-             device: str = "cuda"):
+             device: str = "cuda", max_repeat: int = 0, tries: int = 8):
+    """max_repeat > 0: resample a window (up to `tries` times, keeping the least repetitive) when it makes
+    the chart repeat itself for more than max_repeat bars. 0 = off (identical to the original sampler)."""
     g_rng = torch.Generator(device=device).manual_seed(seed)
     dur_sec = mel.shape[1] / 100 - first
     end_tick = int(T.sec_to_beat(bpms, dur_sec) * T.TPB)
@@ -45,31 +67,40 @@ def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, le
         mem = model.encode(m[None].to(device).float(), torch.from_numpy(ph)[None].to(device))
         ctx = T.window_tokens(ev, w0 - T.W)[-384:] if w0 else []
         seq = pre + [T.SEP_CTX] + ctx + [T.SEP_GEN]
-        g = T.Grammar(touch=touch, occ=occ)
         last_t = min(T.W, end_tick - w0)
-        gen = []
-        for _ in range(model.max_len - len(seq) - 1):
-            x = torch.tensor([seq + gen], device=device)
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                logits = model.decode(mem, x)[0, -1].float()
-            allowed = g.mask()
-            allowed[T.T0 + max(last_t, 0):T.T0 + T.W] = False   # nothing after the audio ends
-            logits[~torch.from_numpy(allowed).to(device)] = -float("inf")
-            p = torch.softmax(logits / temperature, -1)
-            sp, si = p.sort(descending=True)
-            keep = sp.cumsum(0) - sp < top_p
-            sp = sp * keep
-            tok = int(si[torch.multinomial(sp / sp.sum(), 1, generator=g_rng)])
-            g.step(tok)
-            if tok == T.EOS:
+        best = None
+        for attempt in range(tries if max_repeat > 0 else 1):
+            temp = temperature + 0.1 * attempt   # retries get progressively more varied
+            g = T.Grammar(touch=touch, occ=occ)
+            gen = []
+            for _ in range(model.max_len - len(seq) - 1):
+                x = torch.tensor([seq + gen], device=device)
+                with torch.autocast("cuda", dtype=torch.bfloat16):
+                    logits = model.decode(mem, x)[0, -1].float()
+                allowed = g.mask()
+                allowed[T.T0 + max(last_t, 0):T.T0 + T.W] = False   # nothing after the audio ends
+                logits[~torch.from_numpy(allowed).to(device)] = -float("inf")
+                p = torch.softmax(logits / temp, -1)
+                sp, si = p.sort(descending=True)
+                keep = sp.cumsum(0) - sp < top_p
+                sp = sp * keep
+                tok = int(si[torch.multinomial(sp / sp.sum(), 1, generator=g_rng)])
+                g.step(tok)
+                if tok == T.EOS:
+                    break
+                gen.append(tok)
+            if not g.done:   # ran out of length: drop the unfinished trailing note group
+                while gen and not (T.T0 <= gen[-1] < T.T0 + T.W):
+                    gen.pop()
+                gen = gen[:-1] if gen else gen
+                g = T.Grammar(touch=touch, occ=occ); g.valid(gen)
+            cand = dict(ev)
+            cand.update(T.decode_events(gen, w0))
+            r = max_repeat_bars(cand, w0 // (4 * T.TPB)) if max_repeat > 0 else 0
+            if best is None or r < best[0]:
+                best = (r, cand, g)
+            if r <= max_repeat:
                 break
-            gen.append(tok)
-        if not g.done:   # ran out of length: drop the unfinished trailing note group
-            while gen and not (T.T0 <= gen[-1] < T.T0 + T.W):
-                gen.pop()
-            gen = gen[:-1] if gen else gen
-            g = T.Grammar(touch=touch, occ=occ); g.valid(gen)
-        for k, notes in T.decode_events(gen, w0):
-            ev[k] = notes
+        _, ev, g = best
         occ = {k: v - T.W for k, v in g.occ.items() if v > T.W}
     return T.events_to_chart(sorted(ev.items()), bpms)
