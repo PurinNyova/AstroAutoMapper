@@ -26,6 +26,7 @@ uv run python scripts/m1_eval.py 100        # timing eval -> reports/m1.json
 uv run python scripts/cache_data.py         # mel + token cache -> cache/
 uv run python scripts/train.py configs/whisper.yaml     # resumable, TensorBoard in runs/whisper/tb
 uv run python scripts/train.py configs/conformer.yaml   # from-scratch baseline
+uv run python scripts/train.py configs/whisper_l.yaml   # optional 2x decoder (97.8M params), not trained yet
 uv run python scripts/m4_eval.py runs/whisper/best.pt 40 [--m1]
 uv run pytest
 ```
