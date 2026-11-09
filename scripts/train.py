@@ -70,9 +70,11 @@ while step < cfg["steps"]:
     for g in opt.param_groups:
         g["lr"] = g["base"] * lr_f
     opt.param_groups[0]["lr"] *= step >= freeze
-    loss = loss_on(tr.batch(idx))
     opt.zero_grad(set_to_none=True)
-    loss.backward()
+    acc = cfg.get("accum", 1)   # split the batch into `acc` micro-batches to save memory; same effective batch
+    for j in range(acc):
+        loss = loss_on(tr.batch(idx[j::acc]))
+        (loss / acc).backward()
     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     opt.step()
     step += 1

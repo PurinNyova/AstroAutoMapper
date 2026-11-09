@@ -1,0 +1,14 @@
+# Whisper-small encoder (12 layers, d768, ~88M) + the base decoder (d512, 6 layers). Tests whether the encoder is the limit.
+# Same mel features/cache as whisper.yaml. accum 2 = two micro-batches of 12, same effective batch 24.
+out: runs/whisper_s
+encoder: whisper
+seed: 0
+steps: 30000
+warmup: 2000
+batch: 24
+accum: 2
+lr: 3.0e-4
+enc_lr_mult: 0.1
+freeze_enc_steps: 2000
+eval_every: 2000
+model: {d: 512, layers: 6, heads: 8, enc_name: openai/whisper-small}

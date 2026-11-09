@@ -41,9 +41,10 @@ class ConformerEnc(nn.Module):
 
 
 class Mapper(nn.Module):
-    def __init__(self, encoder="whisper", d=512, layers=6, heads=8, max_len=1024, dropout=0.1):
+    def __init__(self, encoder="whisper", d=512, layers=6, heads=8, max_len=1024, dropout=0.1,
+                 enc_name="openai/whisper-base"):
         super().__init__()
-        self.enc = WhisperEnc() if encoder == "whisper" else ConformerEnc()
+        self.enc = WhisperEnc(enc_name) if encoder == "whisper" else ConformerEnc()
         self.phase = nn.Linear(N_PHASE, self.enc.d)
         self.bridge = nn.Linear(self.enc.d, d) if self.enc.d != d else nn.Identity()
         self.tok = nn.Embedding(T.V, d)
