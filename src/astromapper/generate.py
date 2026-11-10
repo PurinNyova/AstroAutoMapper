@@ -11,7 +11,24 @@ from .model import Mapper
 SLOTS = {"easy": 1, "basic": 2, "advanced": 3, "expert": 4, "master": 5, "remaster": 6}
 
 
+class Ensemble:
+    """Several Mappers sampled as one: next-token probabilities are averaged (returned as log-probs)."""
+
+    def __init__(self, models):
+        self.models = models
+        self.max_len = min(m.max_len for m in models)
+
+    def encode(self, mel, phase):
+        return [m.encode(mel, phase) for m in self.models]
+
+    def decode(self, mems, x):
+        p = torch.stack([m.decode(mem, x).float().softmax(-1) for m, mem in zip(self.models, mems)]).mean(0)
+        return p.clamp_min(1e-30).log()
+
+
 def load_model(path, device="cuda") -> Mapper:
+    if "," in str(path):   # "a.pt,b.pt" -> ensemble
+        return Ensemble([load_model(p, device) for p in str(path).split(",")])
     ck = torch.load(path, map_location="cpu", weights_only=False)
     m = Mapper(ck["cfg"]["encoder"], **ck["cfg"].get("model", {}))
     m.load_state_dict(ck["model"])
