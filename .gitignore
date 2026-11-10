@@ -26,3 +26,6 @@ tools/simaicheck/obj/
 
 custom/
 *.zip
+*.adx
+runs_*_log*.txt
+runs_*_err.txt

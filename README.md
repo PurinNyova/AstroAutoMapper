@@ -31,6 +31,8 @@ uv run python generate.py song.mp3 --level 13 --slot master --title "Song Name" 
    suppresses touch notes. `--charter` picks a style token from `src/astromapper/charters.json` (optional).
    `--max-repeat 6` resamples a window (up to 8 tries, slightly hotter each time) when it makes the chart repeat the
    same bars for more than 6 bars in a row (human charts: median 3, p99 8). Off by default.
+   Weights (private): https://huggingface.co/Fioceen/AstroAutoMapper - `whisper-base.pt` (= `checkpoints/best.pt`),
+   `whisper_l.pt`, `whisper_s.pt`.
    `--checkpoint a.pt,b.pt,c.pt` averages several models' next-token probabilities (ensemble). Base + whisper_l +
    whisper_s: onset F1 0.727 vs 0.710, playability flags 0.0019 vs 0.0030, ~2.4x slower (`reports/m4_gt_ens3.json`).
 3. **Validation.** The output is re-parsed before it is written, so an invalid chart raises instead of being saved.
