@@ -1,8 +1,8 @@
-"""Build the editor-only Windows release: dist/AstroMapper-<version>-windows.zip. Run `cargo build --release` in gui/ first.
+"""Build the editor-only Windows release. Use --exe for the single executable, or no argument for the ZIP.
 
 Ships what the app runs and nothing else: no training code, configs, datasets or weights (the app downloads those).
 """
-import json, pathlib, re, subprocess, sys, tempfile, zipfile
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNTIME = ["download", "features", "generate", "inpaint", "model", "playability", "project", "simai", "timing", "tokens"]
@@ -26,11 +26,9 @@ https://github.com/%s
 
 
 def build() -> pathlib.Path:
+    subprocess.run(['cargo', 'build', '--locked', '--release'], cwd=ROOT / 'gui', check=True)
     version = json.loads((ROOT / "gui/tauri.conf.json").read_text(encoding="utf-8"))["version"]
     exe = ROOT / "gui/target/release/astromapper.exe"
-    newest = max(f.stat().st_mtime for d in ("src", "ui", "capabilities") for f in (ROOT / "gui" / d).rglob("*") if f.is_file())
-    if not exe.exists() or exe.stat().st_mtime < newest:
-        sys.exit("The app is missing or older than its source. Run `cargo build --release` in gui/ first.")
     out = ROOT / f"dist/AstroMapper-{version}-windows.zip"
     out.parent.mkdir(exist_ok=True)
     repo = json.loads((ROOT / "src/astromapper/models.json").read_text(encoding="utf-8"))["repo"]
@@ -54,7 +52,56 @@ def check(out: pathlib.Path):
         assert not re.search(r"\.backward\(|optim\.|class \w*Windows|tensorboard|wandb", text), "training code in the package"
 
 
+def rust_notices():
+    """Collect notices for the Windows dependency tree from the locked crate sources."""
+    def cargo(*args):
+        return subprocess.check_output(['cargo', *args, '--locked'], cwd=ROOT / 'gui').decode()
+
+    tree = cargo('tree', '--prefix', 'none', '--edges', 'normal', '--format', '{p}')
+    deps = {tuple(line.split()[:2]) for line in tree.splitlines()[1:]}
+    metadata = json.loads(cargo('metadata', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'))
+    crates = {p['name']: pathlib.Path(p['manifest_path']).parent for p in metadata['packages']}
+    notices = []
+    for name, version in sorted(deps):
+        root = next(pathlib.Path(p['manifest_path']).parent for p in metadata['packages']
+                    if p['name'] == name and 'v' + p['version'] == version)
+        files = [f for f in sorted(root.iterdir()) if f.is_file() and
+                 f.name.lower().startswith(('license', 'licence', 'notice', 'copying', 'copyright'))]
+        # These crates omit their workspace license in the published crate.
+        if not files and name in ('selectors', 'alloc-stdlib'):
+            files = [crates['cssparser' if name == 'selectors' else 'alloc-no-stdlib'] / 'LICENSE']
+        if not files and name.startswith('webview2-com'):
+            files = [ROOT / 'gui/webview2-rs.LICENSE']
+        if not files:
+            raise RuntimeError(f'Missing license for {name}')
+        notices.append(f'{name} {version} — https://crates.io/crates/{name}/{version[1:]}')
+        notices.extend(f.read_text(encoding='utf8') for f in files)
+    return '\n\n'.join(notices)
+
+
+def portable():
+    dist = ROOT / 'dist'
+    dist.mkdir(exist_ok=True)
+    notices = dist / 'THIRD-PARTY.txt'
+    notices.write_text(rust_notices(), encoding='utf8')
+    paths = {name: ROOT / name for name in FILES}
+    paths[notices.name] = notices
+    # Keep one explicit allowlist for the ZIP and single-file Windows builds.
+    manifest = dist / 'runtime.rs'
+    manifest.write_text('&[\n' + ''.join(f'("{name}", include_bytes!(r"{path}")),\n'
+                                        for name, path in paths.items()) + ']\n', encoding='utf8')
+    subprocess.run(['cargo', 'build', '--locked', '--release', '--features', 'portable'],
+                   cwd=ROOT / 'gui', env=dict(os.environ, ASTROMAPPER_RUNTIME=str(manifest)), check=True)
+    version = json.loads((ROOT / 'gui/tauri.conf.json').read_text(encoding='utf8'))['version']
+    out = dist / f'AstroMapper-{version}-windows-x64.exe'
+    shutil.copyfile(ROOT / 'gui/target/release/astromapper.exe', out)
+    return out
+
+
 if __name__ == "__main__":
-    out = build()
-    check(out)
+    if '--exe' in sys.argv:
+        out = portable()
+    else:
+        out = build()
+        check(out)
     print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")

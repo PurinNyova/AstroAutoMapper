@@ -68,12 +68,28 @@ struct Options {
 }
 
 /// The project folder is the closest parent of the executable that holds generate.py.
+#[cfg(not(feature = "portable"))]
 fn find_root() -> PathBuf {
     let exe = env::current_exe().unwrap_or_default();
     exe.ancestors()
         .find(|p| p.join("generate.py").is_file())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| env::current_dir().unwrap_or_default())
+}
+
+#[cfg(feature = "portable")]
+fn install_runtime() -> std::io::Result<PathBuf> {
+    let local = env::var_os("LOCALAPPDATA").ok_or_else(|| std::io::Error::other("Missing LOCALAPPDATA"))?;
+    let root = PathBuf::from(local).join("AstroMapper");
+    let files: &[(&str, &[u8])] = include!(env!("ASTROMAPPER_RUNTIME"));
+    for &(name, bytes) in files {
+        let path = root.join(name);
+        if fs::read(&path).as_deref().ok() != Some(bytes) {
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, bytes)?;
+        }
+    }
+    Ok(root)
 }
 
 fn hidden(program: &str) -> Command {
@@ -339,6 +355,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(feature = "portable")]
+            let root = install_runtime()?;
+            #[cfg(not(feature = "portable"))]
             let root = find_root();
             if root.join("generate.py").is_file() {
                 fs::create_dir_all(root.join("out"))?;

@@ -48,9 +48,13 @@ you don't touch keep their exact text.
 
 #### Editor-only release
 
-`uv run python scripts/package.py` (after the cargo build) writes `dist/AstroMapper-<version>-windows.zip`: the app and its
-inference code, without training code or weights. A new runtime module has to be added to `RUNTIME` in that script; it
-checks that the package works on its own. Users need uv, but not git or Rust.
+Download the [Windows x64 editor](https://github.com/PurinNyova/AstroAutoMapper/releases/latest). Install uv once
+(`winget install astral-sh.uv`) and launch the executable. It writes its runtime, models and charts under
+`%LOCALAPPDATA%\AstroMapper`. The first Python action downloads dependencies (several GB). Use MP3 or install
+ffmpeg for other audio formats. Models are optional and downloaded separately in the app.
+
+Build with `uv run --no-project python scripts/package.py --exe` for a single executable, or omit `--exe` for a ZIP.
+Both use the runtime allowlist in `scripts/package.py` and exclude training code and weights.
 
 `--checkpoint a.pt@35,b.pt@65` gives the same weighted blends on the command line. Tests: `uv run pytest` and
 `node --test gui/test/chart.test.js`.
