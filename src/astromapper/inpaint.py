@@ -1,11 +1,10 @@
 """Fill a gap using the audio and chart context on either side of it."""
 import math
-import random
 
 import torch
 
 from . import tokens as T
-from .data import CTX_MAX, SEQ_MAX, Windows, audio_crop
+from .features import CTX_MAX, audio_crop
 from .generate import sample_window
 
 
@@ -16,26 +15,6 @@ def prompt(events, start, end, prefix, remap=None):
     right = T.window_tokens(events, end, remap)[:CTX_MAX // 2]
     # Reuse a time token for the last legal tick; no change to the pretrained vocabulary.
     return prefix + [T.SEP_CTX] + left + [T.SEP_CTX] + right + [T.SEP_CTX, T.T0 + end - start - 1, T.SEP_GEN]
-
-
-class GapWindows(Windows):
-    def get(self, idx):
-        i, w0 = self.items[idx]
-        c = self.c[i]
-        rng = random if self.train else random.Random(idx)
-        length = rng.choice([1, 2, 4, 8, 12, 16, rng.randint(1, 16)]) * T.TPB
-        last_beat = min(T.W_BEATS - 1, (max(c['events']) - w0) // T.TPB)
-        start = w0 + rng.randint(0, last_beat) * T.TPB
-        end = start + length
-        rm = T.remap_table(rng.randrange(8), rng.random() < 0.5) if self.train else None
-        prefix = T.prefix(c['slot'], c['level'], None, c['touch'])
-        head = prompt(c['events'], start, end, prefix, rm)
-        gap = {t: notes for t, notes in c['events'].items() if start <= t < end}
-        target = T.window_tokens(gap, start, rm) + [T.EOS]
-        seq = (head + target)[:SEQ_MAX + 1]
-        mask = [0] * (len(head) - 1) + [1] * (len(seq) - len(head))
-        mel, phase = audio_crop(self.mels[c['sid']], c['bpms'], c['first'], start)
-        return mel, phase, seq, mask
 
 
 class GapGrammar(T.Grammar):

@@ -8,7 +8,8 @@ import torch.nn.functional as F
 
 from astromapper import tokens as T
 from astromapper.generate import load_model
-from astromapper.inpaint import GapWindows, check_selection, fill
+from astromapper.data import GapWindows
+from astromapper.inpaint import check_selection, fill
 from astromapper.simai import Chart, charts_equal, parse_chart, serialize_chart
 
 

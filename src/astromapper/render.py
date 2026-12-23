@@ -61,7 +61,7 @@ def _seg_points(start: int, s) -> list[tuple[float, float]]:
         if d == 0:
             d = 8 if s.dir == "cw" else -8
         return [(math.sin(math.radians(a0 + d * 45 * k / 20)), math.cos(math.radians(a0 + d * 45 * k / 20))) for k in range(21)]
-    if s.shape == "fold":
+    if s.shape == "fold" or start == s.end:   # curves back to the start: out through the centre and back
         return [a, (0, 0), b]
     if s.shape == "edgefold":
         return [a, xy(f"B{s.mid}"), b]

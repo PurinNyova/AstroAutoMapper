@@ -1,11 +1,13 @@
 """Inference: audio + tempo map -> Chart, window by window with grammar-masked sampling."""
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 import torch
 
 from . import tokens as T
-from .data import audio_crop
+from .features import audio_crop
 from .model import Mapper
 
 SLOTS = {"easy": 1, "basic": 2, "advanced": 3, "expert": 4, "master": 5, "remaster": 6}
@@ -14,25 +16,50 @@ SLOTS = {"easy": 1, "basic": 2, "advanced": 3, "expert": 4, "master": 5, "remast
 class Ensemble:
     """Several Mappers sampled as one: next-token probabilities are averaged (returned as log-probs)."""
 
-    def __init__(self, models):
+    def __init__(self, models, weights=None):
         self.models = models
+        self.weights = weights and [w / sum(weights) for w in weights]
         self.max_len = min(m.max_len for m in models)
 
     def encode(self, mel, phase):
         return [m.encode(mel, phase) for m in self.models]
 
     def decode(self, mems, x):
-        p = torch.stack([m.decode(mem, x).float().softmax(-1) for m, mem in zip(self.models, mems)]).mean(0)
+        p = torch.stack([m.decode(mem, x).float().softmax(-1) for m, mem in zip(self.models, mems)])
+        p = sum(w * q for w, q in zip(self.weights, p)) if self.weights else p.mean(0)
         return p.clamp_min(1e-30).log()
 
 
+def parse_blend(path) -> list[tuple[str, float | None]]:
+    """"a.pt@35,b.pt@65" -> [("a.pt", 35), ("b.pt", 65)]; weights are optional but all or none."""
+    parts = [(p, float(w)) if at else (w, None) for p, at, w in (x.rpartition("@") for x in str(path).split(","))]
+    weights = [w for _, w in parts if w is not None]
+    if weights and (len(weights) < len(parts) or min(weights) <= 0):
+        raise ValueError("Give every blended model a weight above 0, or none of them")
+    return parts
+
+
+def recipe(path) -> dict:
+    """What identifies a model choice later: files, blend percentages and content hashes."""
+    parts = parse_blend(path)
+    total = sum(w or 1 for _, w in parts)
+    out = []
+    for p, w in parts:
+        with open(p, "rb") as f:
+            out.append({"path": p, "weight": round(100 * (w or 1) / total, 2), "sha": hashlib.file_digest(f, "sha256").hexdigest()[:12]})
+    return {"models": out}
+
+
 def load_model(path, device="cuda", *, inpaint=False) -> Mapper:
-    if "," in str(path):   # "a.pt,b.pt" -> ensemble
-        return Ensemble([load_model(p, device, inpaint=inpaint) for p in str(path).split(",")])
+    parts = parse_blend(path)
+    if len(parts) > 1:   # "a.pt,b.pt" or "a.pt@35,b.pt@65" -> ensemble
+        weights = [w for _, w in parts if w is not None]
+        return Ensemble([load_model(p, device, inpaint=inpaint) for p, _ in parts], weights or None)
+    path = parts[0][0]
     ck = torch.load(path, map_location="cpu", weights_only=True)
     if bool(ck['cfg'].get('inpaint')) != inpaint:
         raise ValueError('Use an inpainting checkpoint for section edits and a whole-song checkpoint for generation')
-    m = Mapper(ck["cfg"]["encoder"], **ck["cfg"].get("model", {}))
+    m = Mapper(ck["cfg"]["encoder"], **ck["cfg"].get("model", {}), weights=ck["model"])
     m.load_state_dict(ck["model"])
     return m.to(device).eval()
 
@@ -95,9 +122,10 @@ def sample_window(model, mem, seq, g, last_t, temp, top_p, g_rng):
 @torch.no_grad()
 def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, level: str, touch: bool,
              des: str | None = None, temperature: float = 0.9, top_p: float = 0.95, seed: int = 0,
-             device: str = "cuda", max_repeat: int = 0, tries: int = 8):
+             device: str = "cuda", max_repeat: int = 0, tries: int = 8, progress=None):
     """max_repeat > 0: resample a window (up to `tries` times, keeping the least repetitive) when it makes
-    the chart repeat itself for more than max_repeat bars. 0 = off (identical to the original sampler)."""
+    the chart repeat itself for more than max_repeat bars. 0 = off (identical to the original sampler).
+    progress(done, total) is called after each window."""
     g_rng = torch.Generator(device=device).manual_seed(seed)
     dur_sec = mel.shape[1] / 100 - first
     end_tick = int(T.sec_to_beat(bpms, dur_sec) * T.TPB)
@@ -129,4 +157,6 @@ def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, le
                 break
         _, ev, g = best
         occ = {k: v - T.W for k, v in g.occ.items() if v > T.W}
+        if progress:
+            progress(w0 // T.W + 1, -(-max(end_tick, 1) // T.W))
     return T.events_to_chart(sorted(ev.items()), bpms)

@@ -54,32 +54,42 @@ dependencies = [
     { name = "beat-this" },
     { name = "librosa", version = "0.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "librosa", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pillow" },
+    { name = "torch" },
+    { name = "torchaudio" },
+    { name = "transformers" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "matplotlib" },
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "soundfile" },
     { name = "tensorboard" },
-    { name = "torch" },
-    { name = "torchaudio" },
-    { name = "transformers" },
     { name = "wandb" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "beat-this", git = "https://github.com/CPJKU/beat_this.git" },
+    { name = "beat-this", url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c.zip" },
     { name = "librosa", specifier = ">=0.11.0" },
-    { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.4.6" },
+    { name = "pillow" },
+    { name = "torch", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "torchaudio", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "transformers", specifier = ">=5.22.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "soundfile", specifier = ">=0.14.0" },
     { name = "tensorboard", specifier = ">=2.21.0" },
-    { name = "torch", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "torchaudio", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "transformers", specifier = ">=5.22.1" },
     { name = "wandb", specifier = ">=0.31.0" },
 ]
 
@@ -95,7 +105,7 @@ wheels = [
 [[package]]
 name = "beat-this"
 version = "1.1.0"
-source = { git = "https://github.com/CPJKU/beat_this.git#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
+source = { url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c.zip" }
 dependencies = [
     { name = "einops" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -103,6 +113,17 @@ dependencies = [
     { name = "rotary-embedding-torch" },
     { name = "soxr" },
     { name = "torch" },
+    { name = "torchaudio" },
+]
+sdist = { hash = "sha256:b01cb9f5001080f577394b502de487fcb57b3fe755c0603d543afc46cd8cc5cf" }
+
+[package.metadata]
+requires-dist = [
+    { name = "einops" },
+    { name = "numpy", specifier = ">=1.20" },
+    { name = "rotary-embedding-torch" },
+    { name = "soxr" },
+    { name = "torch", specifier = ">=2" },
     { name = "torchaudio" },
 ]
 

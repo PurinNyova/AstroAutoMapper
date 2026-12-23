@@ -22,7 +22,7 @@ sids = {c["sid"] for c in charts}
 mels = {s: torch.load(f"cache/mel/{s}.pt") for s in sids if pathlib.Path(f"cache/mel/{s}.pt").exists()}
 dataset = Windows
 if cfg.get('inpaint'):
-    from astromapper.inpaint import GapWindows
+    from astromapper.data import GapWindows
     dataset = GapWindows
 tr, va = dataset(charts, mels, "train", True), dataset(charts, mels, "val", False)
 print(f"train windows {len(tr)}  val windows {len(va)}", flush=True)

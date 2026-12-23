@@ -9,14 +9,10 @@ import numpy as np
 import torch
 
 from . import tokens as T
-from .model import N_PHASE
+from .features import CTX_MAX, audio_crop
+from .inpaint import prompt
 
-FPS = 100
-AUDIO_FRAMES = 2000      # 20 s from 2 beats before the window
-# shortcut: fixed 20 s audio crop truncates the window tail below 54 BPM; upgrade to a BPM-adaptive crop if needed
-CTX_MAX = 384
 SEQ_MAX = 1024
-PRE_BEATS = 2
 
 
 def group_audio_splits(charts, audio_paths):
@@ -38,27 +34,6 @@ def group_audio_splits(charts, audio_paths):
                 splits[sid] = split
     for c in charts:
         c['split'] = splits[c['sid']]
-
-
-def phase_features(bpms, first: float, w0_beat: float, n: int, start_sec: float) -> np.ndarray:
-    """Per mel frame: sin/cos beat phase, sin/cos measure phase, beat offset from window start / 16."""
-    t = start_sec + np.arange(n) / FPS - first
-    b = np.array([T.sec_to_beat(bpms, x) for x in t[::10]]).repeat(10)[:n]   # tempo map is piecewise linear
-    out = np.stack([np.sin(2 * np.pi * b), np.cos(2 * np.pi * b), np.sin(np.pi * b / 2), np.cos(np.pi * b / 2),
-                    np.clip((b - w0_beat) / T.W_BEATS, -1, 2)], 1)
-    return out.astype(np.float32)
-
-
-def audio_crop(mel: torch.Tensor, bpms, first: float, w0: int):
-    w0_beat = w0 / T.TPB
-    s0 = T.beat_to_sec(bpms, w0_beat - PRE_BEATS) + first
-    f0 = int(round(s0 * FPS))
-    pad_val = float(mel.min())
-    crop = torch.full((80, AUDIO_FRAMES), pad_val, dtype=mel.dtype)
-    a, b = max(f0, 0), min(f0 + AUDIO_FRAMES, mel.shape[1])
-    if b > a:
-        crop[:, a - f0:b - f0] = mel[:, a:b]
-    return crop, phase_features(bpms, first, w0_beat, AUDIO_FRAMES, f0 / FPS)
 
 
 def sequence(c: dict, w0: int, rm, drop_cond: bool):
@@ -108,3 +83,23 @@ class Windows:
         mel = torch.stack([m for m, _, _, _ in items])
         ph = torch.from_numpy(np.stack([p for _, p, _, _ in items]))
         return mel, ph, toks, lmask
+
+
+class GapWindows(Windows):
+    def get(self, idx):
+        i, w0 = self.items[idx]
+        c = self.c[i]
+        rng = random if self.train else random.Random(idx)
+        length = rng.choice([1, 2, 4, 8, 12, 16, rng.randint(1, 16)]) * T.TPB
+        last_beat = min(T.W_BEATS - 1, (max(c['events']) - w0) // T.TPB)
+        start = w0 + rng.randint(0, last_beat) * T.TPB
+        end = start + length
+        rm = T.remap_table(rng.randrange(8), rng.random() < 0.5) if self.train else None
+        prefix = T.prefix(c['slot'], c['level'], None, c['touch'])
+        head = prompt(c['events'], start, end, prefix, rm)
+        gap = {t: notes for t, notes in c['events'].items() if start <= t < end}
+        target = T.window_tokens(gap, start, rm) + [T.EOS]
+        seq = (head + target)[:SEQ_MAX + 1]
+        mask = [0] * (len(head) - 1) + [1] * (len(seq) - len(head))
+        mel, phase = audio_crop(self.mels[c['sid']], c['bpms'], c['first'], start)
+        return mel, phase, seq, mask

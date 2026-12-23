@@ -10,20 +10,23 @@ requires-python = ">=3.11"
 dependencies = [
     "beat-this",
     "librosa>=0.11.0",
-    "matplotlib>=3.11.2",
     "numpy>=2.4.6",
+    "pillow",
+    "torch>=2.11.0",
+    "torchaudio>=2.11.0",
+    "transformers>=5.22.1",
+]
+
+# Training, evaluation and tests. Installed by default; the desktop app skips them.
+[dependency-groups]
+dev = [
+    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
     "pyyaml>=6.0.3",
     "soundfile>=0.14.0",
     "tensorboard>=2.21.0",
-    "torch>=2.11.0",
-    "torchaudio>=2.11.0",
-    "transformers>=5.22.1",
     "wandb>=0.31.0",
 ]
-
-
-
 
 [build-system]
 requires = ["uv_build>=0.12.8,<0.13.0"]
@@ -37,4 +40,5 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 torchaudio = { index = "pytorch-cu128" }
-beat-this = { git = "https://github.com/CPJKU/beat_this.git" }
+# an archive rather than a git source, so users do not need git installed
+beat-this = { url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c.zip" }

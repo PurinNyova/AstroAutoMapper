@@ -29,3 +29,8 @@ custom/
 *.adx
 runs_*_log*.txt
 runs_*_err.txt
+.env
+/out/
+gui/target/
+gui/gen/
+/*HANDOFF*.md

@@ -2,7 +2,8 @@ import pytest
 import torch
 
 from astromapper import tokens as T
-from astromapper.inpaint import GapGrammar, GapWindows, check_selection, fill, prompt
+from astromapper.data import GapWindows
+from astromapper.inpaint import GapGrammar, check_selection, fill, prompt
 from astromapper.simai import parse_chart, serialize_chart
 
 

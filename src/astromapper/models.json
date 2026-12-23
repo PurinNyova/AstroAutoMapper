@@ -1,0 +1,69 @@
+{
+  "repo": "PurinNyova/AstroAutoMapper",
+  "tag": "models-v1",
+  "models": [
+    {
+      "name": "A · Shipped",
+      "about": "The default. Start with this one.",
+      "asset": "A-whisper-base.pt",
+      "path": "checkpoints/best.pt",
+      "bytes": 186616718,
+      "sha256": "e0a6318c2f232a9e7c1e3f418d47c06f32acdd2788587777523c2d4065854192",
+      "inpaint": false
+    },
+    {
+      "name": "B · Fine-tune",
+      "about": "Same size as A, trained a little further.",
+      "asset": "B-fine-tune.pt",
+      "path": "runs/movement_ce/step_1000.pt",
+      "bytes": 186631371,
+      "sha256": "6badbc49de21eee697345faa1bc502d66691ef0af6a424c5b1ce7d988e772483",
+      "inpaint": false
+    },
+    {
+      "name": "C · Movement",
+      "about": "Trained to prefer human button order. Blends well with B.",
+      "asset": "C-movement.pt",
+      "path": "runs/movement_rank/step_2000.pt",
+      "bytes": 186631435,
+      "sha256": "61f50de0727bc71df1bee735f665fb0feb2d521bb641c37aa9d141e8dbf59d1b",
+      "inpaint": false
+    },
+    {
+      "name": "Inpaint",
+      "about": "Rewrites a passage inside the editor. Experimental.",
+      "asset": "inpaint.pt",
+      "path": "runs/inpaint/best.pt",
+      "bytes": 186616782,
+      "sha256": "9f10ca1494a53fb66324e342fb5f98b546875bc910a361a1caa146e371dbd9d7",
+      "inpaint": true
+    },
+    {
+      "name": "Whisper S",
+      "about": "Larger listening part. Slower.",
+      "asset": "whisper-s.pt",
+      "path": "runs/whisper_s/best.pt",
+      "bytes": 458479106,
+      "sha256": "9860545e36691310e8abedea0dd45e2590256fee6217eec9679395954fb9839a",
+      "inpaint": false
+    },
+    {
+      "name": "Whisper L",
+      "about": "Larger writing part. Slower.",
+      "asset": "whisper-l.pt",
+      "path": "runs/whisper_l/best.pt",
+      "bytes": 391405136,
+      "sha256": "7be65401726655195522bc5c0a31edc4f55664e2f890d1fa91a8f346f5e086c5",
+      "inpaint": false
+    },
+    {
+      "name": "Conformer",
+      "about": "An older, different design. Good for variety.",
+      "asset": "conformer.pt",
+      "path": "runs/conformer/best.pt",
+      "bytes": 216545773,
+      "sha256": "d9ce78e5300fd7cfa57c38bc3a39dc2bf35837928b1e4ffc21fd74ae5b540c3a",
+      "inpaint": false
+    }
+  ]
+}

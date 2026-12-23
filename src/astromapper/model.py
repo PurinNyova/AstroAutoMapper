@@ -11,10 +11,18 @@ N_PHASE = 5  # beat sin/cos, measure sin/cos, relative-beat ramp
 
 
 class WhisperEnc(nn.Module):
-    def __init__(self, name="openai/whisper-base"):
+    def __init__(self, name="openai/whisper-base", weights=None):
+        """weights: a Mapper state dict about to be loaded. Its shapes describe the encoder, so nothing is downloaded."""
         super().__init__()
-        from transformers import WhisperModel
-        self.w = WhisperModel.from_pretrained(name).encoder
+        from transformers import WhisperConfig, WhisperModel
+        if weights is None:
+            self.w = WhisperModel.from_pretrained(name).encoder
+        else:
+            ffn, d = weights["enc.w.layers.0.fc1.weight"].shape
+            layers = len({k.split(".")[3] for k in weights if k.startswith("enc.w.layers.")})
+            # every Whisper size uses 64 dimensions per head; the decoder is thrown away
+            self.w = WhisperModel(WhisperConfig(d_model=d, encoder_layers=layers, encoder_attention_heads=d // 64, encoder_ffn_dim=ffn,
+                                                decoder_layers=1, decoder_attention_heads=d // 64, decoder_ffn_dim=64)).encoder
         self.d = self.w.config.d_model
 
     def forward(self, mel, phase_emb):
@@ -42,9 +50,9 @@ class ConformerEnc(nn.Module):
 
 class Mapper(nn.Module):
     def __init__(self, encoder="whisper", d=512, layers=6, heads=8, max_len=1024, dropout=0.1,
-                 enc_name="openai/whisper-base"):
+                 enc_name="openai/whisper-base", weights=None):
         super().__init__()
-        self.enc = WhisperEnc(enc_name) if encoder == "whisper" else ConformerEnc()
+        self.enc = WhisperEnc(enc_name, weights) if encoder == "whisper" else ConformerEnc()
         self.phase = nn.Linear(N_PHASE, self.enc.d)
         self.bridge = nn.Linear(self.enc.d, d) if self.enc.d != d else nn.Identity()
         self.tok = nn.Embedding(T.V, d)

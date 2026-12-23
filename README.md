@@ -16,6 +16,45 @@ uv run python generate.py song.mp3 --level 13+ --slot master --out out_dir/
 uv run python generate.py song.mp3 --level 12 --slot expert --bpm 180 --first 0.12 --no-touch --out out_dir/
 ```
 
+### Desktop app
+
+Needs [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs/) (to build) and ffmpeg (for songs that are not mp3).
+
+```powershell
+cd gui
+cargo build --release
+.\target\release\astromapper.exe
+```
+
+Drop in a song, pick a difficulty, generate, preview the chart with audio, then export an `.adx`. The app runs
+`generate.py`, so it must stay inside this folder. **Models** downloads any of the models from the
+[`models-v1` release](https://github.com/PurinNyova/AstroAutoMapper/releases/tag/models-v1) and checks their hashes; the
+list is `src/astromapper/models.json`. Charts are saved in `out/`. The preview draws curved slides approximately.
+
+#### Chart editor
+
+Open it from **Library** (new blank chart, `.adx` or folder), or with **Edit** on any chart. Writing, comparing, splicing
+and exporting need no model weights. The app edits a copy in `out/`; the file you opened is never written to. Difficulties
+you don't touch keep their exact text.
+
+- **Takes:** add other `.adx` files or folders, or generate one with any model or blend. `V` flips between your chart and
+  the last take at the same playback position. Hover a take to see its checkpoints, hashes, percentages and seed.
+- **Passage:** drag across the bar numbers or waveform. Loop it, copy it in from a take, or have it rewritten by the
+  [inpainting model](docs/inpainting.md) (1-16 whole beats). A passage that would cut a hold or slide is never replaced;
+  the app offers to grow it instead.
+- **Keys:** `Q W E R T Y` pick a tool, `1`-`8` add or remove a note at the cursor (`0` is the centre touch; slides take
+  start then end), arrows step by the snap, `Shift`+arrows select, `Alt`+arrows move or turn the selected notes, `B X F`
+  break / EX / firework, `[ ]` snap, `L` loop, `Space` play, `Ctrl`+`Z Y C X V A S` as usual.
+
+#### Editor-only release
+
+`uv run python scripts/package.py` (after the cargo build) writes `dist/AstroMapper-<version>-windows.zip`: the app and its
+inference code, without training code or weights. A new runtime module has to be added to `RUNTIME` in that script; it
+checks that the package works on its own. Users need uv, but not git or Rust.
+
+`--checkpoint a.pt@35,b.pt@65` gives the same weighted blends on the command line. Tests: `uv run pytest` and
+`node --test gui/test/chart.test.js`.
+
 ### Inference
 
 ```powershell
@@ -35,8 +74,9 @@ uv run python generate.py song.mp3 --level 13 --slot master --title "Song Name" 
    same bars for more than 6 bars in a row (human charts: median 3, p99 8). Off by default.
    Weights: https://huggingface.co/Fioceen/AstroAutoMapper - `whisper-base.pt` (= `checkpoints/best.pt`),
    `whisper_l.pt`, `whisper_s.pt`.
-   `--checkpoint a.pt,b.pt,c.pt` averages several models' next-token probabilities (ensemble). Base + whisper_l +
-   whisper_s: onset F1 0.727 vs 0.710, playability flags 0.0019 vs 0.0030, ~2.4x slower (`reports/m4_gt_ens3.json`).
+    `--checkpoint a.pt,b.pt,c.pt` averages several models' next-token probabilities (ensemble). Base + whisper_l +
+    whisper_s: onset F1 0.727 vs 0.706 with known timing after excluding exact training audio duplicates,
+    ~2.4x slower on the original benchmark (see [evaluation notes](reports/m4.md)).
 3. **Validation.** The output is re-parsed before it is written, so an invalid chart raises instead of being saved.
    The final line reports the note count and heuristic playability flags (`slide_tap`, `hands`, `jack`). Flags are
    warnings about awkward spots, not errors; try another `--seed` if there are many.
@@ -66,6 +106,8 @@ uv run pytest
 ```
 
 Dataset layout: `dataset/<song>/{maidata.txt, track.mp3|ogg, bg.png|jpg}`.
+Rebuild older caches with `scripts/cache_data.py` before evaluation. Byte-identical audio now stays in one
+split (train takes precedence, then validation, then test). This changes the sampled charts.
 
 ## Limits
 
