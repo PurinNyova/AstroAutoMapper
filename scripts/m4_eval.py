@@ -65,7 +65,8 @@ for c in charts[:n]:
     except Exception:
         valid = False
     gen_texts.append(txt)
-    r_on = np.array([first + g.time for g in ref.groups]); g_on = np.array([first + g.time for g in gen.groups])
+    r_on = np.array([c["first"] + g.time for g in ref.groups])
+    g_on = np.array([first + g.time for g in gen.groups])
     r_b = np.array([g.beat for g in ref.groups]); g_b = np.array([g.beat for g in gen.groups])
     ng = sum(len(g.notes) for g in gen.groups); nr = sum(len(g.notes) for g in ref.groups)
     dur = max(r_on[-1] - r_on[0], 1)

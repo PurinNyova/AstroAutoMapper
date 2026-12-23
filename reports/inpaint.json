@@ -1,0 +1,137 @@
+{
+  "windows": 512,
+  "metrics": [
+    "all",
+    "buttons",
+    "last_button"
+  ],
+  "counts": [
+    16103.0,
+    4274.0,
+    448.0
+  ],
+  "original_ce": [
+    0.606727123260498,
+    0.9981926679611206,
+    0.6938151121139526
+  ],
+  "rotated_right_ce": [
+    0.6137924194335938,
+    1.0205119848251343,
+    0.736251950263977
+  ],
+  "samples": [
+    {
+      "sid": "b7a1c2200705",
+      "slot": 3,
+      "start": 5760,
+      "beats": 1,
+      "groups": 1
+    },
+    {
+      "sid": "76368a178391",
+      "slot": 2,
+      "start": 9984,
+      "beats": 4,
+      "groups": 4
+    },
+    {
+      "sid": "84666616fc49",
+      "slot": 2,
+      "start": 1152,
+      "beats": 8,
+      "groups": 3
+    },
+    {
+      "sid": "408c46a9820a",
+      "slot": 5,
+      "start": 4992,
+      "beats": 16,
+      "groups": 33
+    },
+    {
+      "sid": "c3dc4fd73f23",
+      "slot": 2,
+      "start": 4224,
+      "beats": 1,
+      "groups": 1
+    },
+    {
+      "sid": "956574c93ef9",
+      "slot": 4,
+      "start": 4992,
+      "beats": 4,
+      "groups": 4
+    },
+    {
+      "sid": "65977e961944",
+      "slot": 1,
+      "start": 5760,
+      "beats": 8,
+      "groups": 2
+    },
+    {
+      "sid": "3f1f7539ffa7",
+      "slot": 2,
+      "start": 6912,
+      "beats": 16,
+      "groups": 4
+    },
+    {
+      "sid": "3e6067cd1193",
+      "slot": 3,
+      "start": 4608,
+      "beats": 1,
+      "groups": 1
+    },
+    {
+      "sid": "aa0aafec4c3f",
+      "slot": 5,
+      "start": 1152,
+      "beats": 4,
+      "groups": 6
+    },
+    {
+      "sid": "ca827afa3a78",
+      "slot": 3,
+      "start": 10368,
+      "beats": 8,
+      "groups": 7
+    },
+    {
+      "sid": "c1229a9357e8",
+      "slot": 6,
+      "start": 6528,
+      "beats": 16,
+      "groups": 13
+    },
+    {
+      "sid": "cadfa5858631",
+      "slot": 3,
+      "start": 4608,
+      "beats": 1,
+      "groups": 1
+    },
+    {
+      "sid": "a54e83d1a4a9",
+      "slot": 2,
+      "start": 1152,
+      "beats": 4,
+      "groups": 2
+    },
+    {
+      "sid": "e40b3bdf9724",
+      "slot": 6,
+      "start": 3840,
+      "beats": 8,
+      "groups": 20
+    },
+    {
+      "sid": "54da00bde7f3",
+      "slot": 5,
+      "start": 3456,
+      "beats": 16,
+      "groups": 21
+    }
+  ]
+}
