@@ -20,6 +20,12 @@ class Ensemble:
         self.models = models
         self.weights = weights and [w / sum(weights) for w in weights]
         self.max_len = min(m.max_len for m in models)
+        self.inpaint = models[0].inpaint
+        if any(m.inpaint != self.inpaint for m in models):
+            raise ValueError("An inpainting model cannot be blended with a whole-song model")
+
+    def parameters(self):
+        return self.models[0].parameters()
 
     def encode(self, mel, phase):
         return [m.encode(mel, phase) for m in self.models]
@@ -51,16 +57,18 @@ def recipe(path) -> dict:
 
 
 def load_model(path, device="cuda", *, inpaint=False) -> Mapper:
+    """inpaint=True is for section edits, which take either kind of checkpoint (see inpaint.fill)."""
     parts = parse_blend(path)
     if len(parts) > 1:   # "a.pt,b.pt" or "a.pt@35,b.pt@65" -> ensemble
         weights = [w for _, w in parts if w is not None]
         return Ensemble([load_model(p, device, inpaint=inpaint) for p, _ in parts], weights or None)
     path = parts[0][0]
     ck = torch.load(path, map_location="cpu", weights_only=True)
-    if bool(ck['cfg'].get('inpaint')) != inpaint:
-        raise ValueError('Use an inpainting checkpoint for section edits and a whole-song checkpoint for generation')
+    if ck['cfg'].get('inpaint') and not inpaint:
+        raise ValueError('An inpainting checkpoint only rewrites passages; use a whole-song checkpoint here')
     m = Mapper(ck["cfg"]["encoder"], **ck["cfg"].get("model", {}), weights=ck["model"])
     m.load_state_dict(ck["model"])
+    m.inpaint = bool(ck["cfg"].get("inpaint"))
     return m.to(device).eval()
 
 
@@ -96,13 +104,16 @@ def max_repeat_bars(ev: dict[int, list[list[int]]], from_bar: int = 0) -> int:
     return best
 
 
-def sample_window(model, mem, seq, g, last_t, temp, top_p, g_rng):
+def sample_window(model, mem, seq, g, last_t, temp, top_p, g_rng, stop_past=False):
+    """stop_past: a wish to continue at or after last_t ends the passage, instead of being squeezed in before it."""
     device = g_rng.device
     gen = []
     for _ in range(model.max_len - len(seq) - 1):
         x = torch.tensor([seq + gen], device=device)
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device.type == 'cuda'):
             logits = model.decode(mem, x)[0, -1].float()
+        if stop_past:
+            logits[T.EOS] = torch.cat([logits[T.EOS:T.EOS + 1], logits[T.T0 + last_t:T.T0 + T.W]]).logsumexp(0)
         allowed = g.mask()
         allowed[T.T0 + max(last_t, 0):T.T0 + T.W] = False
         if not allowed.any():

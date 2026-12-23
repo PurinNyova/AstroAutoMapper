@@ -1,6 +1,9 @@
 # Section inpainting (experimental)
 
-`scripts/inpaint.py` generates a candidate for a single selection. It never writes to the chart. Use a trusted local inpainting checkpoint (`runs/inpaint/best.pt` by default). Whole-song generation and inpainting use different prompts; the loaders check the checkpoint type.
+`scripts/inpaint.py` generates a candidate for a single selection. It never writes to the chart. Use a trusted local checkpoint (`runs/inpaint/best.pt` by default).
+
+- **Inpainting checkpoint:** trained on the notes before and after the gap. It cannot generate whole songs.
+- **Whole-song checkpoint, or a blend such as `a.pt@35,b.pt@65`:** trained only on what comes before. It continues from there four times, and the version after which it finds your following notes most likely is kept. The two kinds cannot be blended.
 
 Run `uv run --no-sync python scripts/inpaint.py` at the repo root. Send a single UTF-8 JSON object on stdin, then close stdin. Example:
 

@@ -1,5 +1,5 @@
 // Model downloads, and the model choice shared by whole-song generation in both places. value() is what generate.load_model accepts.
-const REF_B = "runs/movement_ce/step_1000.pt", REF_C = "runs/movement_rank/step_2000.pt";
+const REF_B = "runs/movement_ce/step_1000.pt", REF_C = "runs/movement_rank/step_2000.pt", BLENDS = [50, 35, 65];   // B percentages
 
 const megabytes = (n) => `${Math.round(n / 1e6)} MB`;
 const missing = () => downloads.filter((d) => !models.some((m) => m.path === d.path));
@@ -50,7 +50,7 @@ function modelPicker(host, list, chosen = "checkpoints/best.pt") {
     for (const r of rows) { r.check.checked = [REF_B, REF_C].includes(r.m.path); r.share.value = r.m.path === REF_B ? b : 100 - b; }
     show();
   } });
-  const presets = [REF_B, REF_C].every((p) => list.some((m) => m.path === p)) ? [el("div", { className: "presets" }, ...[50, 35, 65].map(preset))] : [];
+  const presets = [REF_B, REF_C].every((p) => list.some((m) => m.path === p)) ? [el("div", { className: "presets" }, ...BLENDS.map(preset))] : [];
   host.replaceChildren(...presets, ...rows.map((r) => r.node), note);
   show();
   return { value: () => { const p = on(); return p.length > 1 ? p.map((r) => `${r.m.path}@${Math.max(1, +r.share.value || 1)}`).join(",") : p[0]?.m.path ?? ""; } };

@@ -37,10 +37,12 @@ Open it from **Library** (new blank chart, `.adx` or folder), or with **Edit** o
 and exporting need no model weights. The app edits a copy in `out/`; the file you opened is never written to. Difficulties
 you don't touch keep their exact text.
 
-- **Takes:** add other `.adx` files or folders, or generate one with any model or blend. `V` flips between your chart and
-  the last take at the same playback position. Hover a take to see its checkpoints, hashes, percentages and seed.
-- **Passage:** drag across the bar numbers or waveform. Loop it, copy it in from a take, or have it rewritten by the
-  [inpainting model](docs/inpainting.md) (1-16 whole beats). A passage that would cut a hold or slide is never replaced;
+- **Tracks:** **Generate tracks** writes several versions at once, by seed or one per model, and stacks them under your
+  chart. Other `.adx` files and folders can be tracks too. Click a track or press the up and down arrows to hear it at the
+  same playback position; `V` flips back to your chart. Hover its name for the checkpoints, hashes, percentages and seed.
+- **Splicing:** drag along a track to pick a passage, then drag the passage up into your chart, or press `Enter`. The
+  waveform shows in colour which track each passage came from.
+- **Rewriting:** pick 1–16 whole beats and let any model or B/C blend [rewrite them](docs/inpainting.md). A passage that would cut a hold or slide is never replaced;
   the app offers to grow it instead.
 - **Keys:** `Q W E R T Y` pick a tool, `1`-`8` add or remove a note at the cursor (`0` is the centre touch; slides take
   start then end), arrows step by the snap, `Shift`+arrows select, `Alt`+arrows move or turn the selected notes, `B X F`

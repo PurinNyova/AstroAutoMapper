@@ -149,19 +149,6 @@
       </div>
     </header>
 
-    <aside class="takes">
-      <h3>Listen to</h3>
-      <ul id="ed-sources"></ul>
-      <div class="open">
-        <button id="ed-take-adx">Add from .adx</button>
-        <button id="ed-take-folder">Add from folder</button>
-        <button id="ed-take-new">Generate a take</button>
-        <button id="ed-models">Models</button>
-      </div>
-      <p class="hint">Press <kbd>V</kbd> to flip between your chart and the take you heard last, without losing your place.</p>
-      <div id="ed-history"></div>
-    </aside>
-
     <div class="field">
       <div class="tools" id="ed-tools" role="toolbar" aria-label="Note tools"></div>
       <canvas id="ed-ring" aria-label="Gameplay preview. Click a position to add or remove a note at the cursor."></canvas>
@@ -172,6 +159,7 @@
     <aside class="inspect">
       <section id="ed-passage"></section>
       <section id="ed-inspector"></section>
+      <section id="ed-history"></section>
     </aside>
 
     <footer>
@@ -187,7 +175,24 @@
         <label>Zoom <input type="range" id="ed-zoom" min="3" max="9.2" step="0.05" value="6.6"></label>
         <label>Volume <input type="range" id="ed-volume" min="0" max="1" step="0.01" value="0.6"></label>
       </div>
-      <canvas id="ed-timeline" tabindex="0" aria-label="Beat timeline"></canvas>
+      <div class="track-row">
+        <div class="track-main">
+          <button id="ed-work" title="Listen to your chart"></button>
+          <button id="ed-take-new" class="primary">Generate tracks</button>
+          <div class="open">
+            <button id="ed-take-adx">Import .adx</button>
+            <button id="ed-take-folder">Import folder</button>
+            <button id="ed-models">Models</button>
+          </div>
+          <p class="hint"><kbd>↑</kbd> <kbd>↓</kbd> switch track, <kbd>V</kbd> flips to your chart, <kbd>Enter</kbd> uses the passage</p>
+        </div>
+        <canvas id="ed-timeline" tabindex="0" aria-label="Beat timeline of your chart"></canvas>
+      </div>
+      <div class="track-row tracks">
+        <ul id="ed-sources" aria-label="Tracks"></ul>
+        <canvas id="ed-tracks" tabindex="0" aria-label="Other versions of this chart. Drag to pick a passage, then drag the passage up into your chart."></canvas>
+        <p class="hint" id="ed-no-tracks">Generate a few tracks, or import other charts of this song. Then drag the parts you like up into your chart.</p>
+      </div>
     </footer>
   </section>
 

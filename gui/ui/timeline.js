@@ -1,6 +1,17 @@
 // The beat timeline: ruler, waveform, eight button lanes and a touch lane. It draws and reports gestures; the editor
 // decides what they mean. Times are seconds in the audio; beats are the working chart's.
 const RULER = 24, WAVE = 44, LANES = 9;
+const TRACK = 44;   // height of a row in Tracks; style.css uses the same
+
+// Sizes a canvas to its box and clears it. Returns its context, or null while it is hidden.
+function sheet(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, ratio = devicePixelRatio, g = canvas.getContext("2d");
+  if (!w || !h) return null;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.fillStyle = "#0b0d15"; g.fillRect(0, 0, w, h);
+  return g;
+}
 
 class Timeline {
   // host: { notes, sel, bpms, first, step, cursor, range, loop, readonly, tool, accent, ... } read on every draw
@@ -18,11 +29,13 @@ class Timeline {
     canvas.addEventListener("pointerup", (e) => this.up(e));
     canvas.addEventListener("pointercancel", () => { this.drag = this.preview = null; });
     canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); const n = this.hit(...this.at(e))?.note; if (n) host.remove(n); });
-    canvas.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      if (e.ctrlKey) host.setZoom(Math.log2(this.zoom) - e.deltaY / 400, this.time(this.at(e)[0]));
-      else this.scroll(this.left + (e.deltaY + e.deltaX) / this.zoom);
-    }, { passive: false });
+    canvas.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
+  }
+
+  wheel(e) {
+    e.preventDefault();
+    if (e.ctrlKey) this.host.setZoom(Math.log2(this.zoom) - e.deltaY / 400, this.time(this.at(e)[0]));
+    else this.scroll(this.left + (e.deltaY + e.deltaX) / this.zoom);
   }
 
   get w() { return this.canvas.clientWidth; }
@@ -124,19 +137,17 @@ class Timeline {
   }
 
   draw() {
-    const { canvas, g, host, w, h } = this, ratio = devicePixelRatio;
-    if (!w) return;
-    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
-    g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    g.fillStyle = "#0b0d15"; g.fillRect(0, 0, w, h);
+    const { canvas, g, host, w, h } = this;
+    if (!sheet(canvas)) return;
     const top = RULER + WAVE, lane = this.lane;
     for (let i = 0; i < LANES; i += 2) { g.fillStyle = "#10131e"; g.fillRect(0, top + i * lane, w, lane); }
-
-    if (host.range) {
-      const [a, b] = host.range.map((r) => this.x(host.first + beatToSec(host.bpms, r)));
-      g.globalAlpha = 0.17; g.fillStyle = host.accent; g.fillRect(a, 0, b - a, h);
-      g.globalAlpha = 1; g.fillRect(a, 0, 2, h); g.fillRect(b - 2, 0, 2, h);
+    for (const { range, color } of host.clips) {   // where each spliced passage came from; later ones cover earlier ones
+      const [a, b] = this.span(range);
+      g.fillStyle = "#0b0d15"; g.fillRect(a, RULER, b - a, WAVE);
+      g.globalAlpha = 0.3; g.fillStyle = color; g.fillRect(a, RULER, b - a, WAVE);
+      g.globalAlpha = 1; g.fillRect(a, top - 3, b - a - 1, 3);
     }
+    this.shade(g, h);
     this.grid(top);
     if (this.peaks) {
       g.fillStyle = "#5a648c";
@@ -166,6 +177,15 @@ class Timeline {
     const c = this.x(host.first + host.cursor);
     g.fillStyle = "#fff"; g.fillRect(c - 0.75, 0, 1.5, h);
     g.beginPath(); g.moveTo(c - 6, 0); g.lineTo(c + 6, 0); g.lineTo(c, 8); g.fill();
+  }
+
+  span(range) { return range.map((r) => this.x(this.host.first + beatToSec(this.host.bpms, r))); }
+
+  shade(g, h) {
+    if (!this.host.range) return;
+    const [a, b] = this.span(this.host.range);
+    g.globalAlpha = 0.17; g.fillStyle = this.host.accent; g.fillRect(a, 0, b - a, h);
+    g.globalAlpha = 1; g.fillRect(a, 0, 2, h); g.fillRect(b - 2, 0, 2, h);
   }
 
   grid(top) {
@@ -215,5 +235,69 @@ class Timeline {
     if (n.ex) { g.strokeStyle = "#ffffff99"; g.lineWidth = 3; g.stroke(); }
     if (selected) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); }
     if (!isButton(n)) { g.fillStyle = "#cfd2e6"; g.font = "600 10px Bahnschrift, sans-serif"; g.textAlign = "left"; g.fillText(n.pos, x + r + 2, y + 1); }
+  }
+}
+
+// The other versions of the chart, one row each, on the timeline's clock and zoom. Drag along a row to pick a passage;
+// drag a picked passage up onto the timeline to put it in the working chart.
+class Tracks {
+  // host adds: tracks [{ src, notes, color, range, heard }], listen(src), use()
+  constructor(canvas, timeline, host) {
+    Object.assign(this, { canvas, timeline, host, drag: null });
+    canvas.addEventListener("pointerdown", (e) => this.down(e));
+    canvas.addEventListener("pointermove", (e) => this.move(e));
+    canvas.addEventListener("pointerup", (e) => this.end(this.over(e)));
+    canvas.addEventListener("pointercancel", () => this.end(false));
+    canvas.addEventListener("wheel", (e) => timeline.wheel(e), { passive: false });
+  }
+
+  row(e) { return this.host.tracks[Math.floor((e.clientY - this.canvas.getBoundingClientRect().top) / TRACK)]; }
+  picked(track, beat) { const r = track?.range ?? this.host.range; return r && beat >= r[0] && beat < r[1]; }
+  over(e) { const r = this.timeline.canvas.getBoundingClientRect(); return e.clientY < r.bottom && e.clientY > r.top && e.clientX > r.left; }
+
+  down(e) {
+    const track = this.row(e), [x] = this.timeline.at(e), from = this.timeline.beat(x);
+    if (e.button || !track) return;
+    this.canvas.setPointerCapture(e.pointerId);
+    this.canvas.focus();
+    this.drag = { x, from, clip: this.picked(track, from) };
+    this.host.listen(track.src);
+  }
+
+  move(e) {
+    const { drag, timeline } = this, [x] = timeline.at(e);
+    if (!drag) { this.canvas.style.cursor = this.picked(this.row(e), timeline.beat(x)) ? "grab" : "text"; return; }
+    if (drag.clip) {
+      this.canvas.style.cursor = "grabbing";
+      timeline.canvas.classList.toggle("drop", this.over(e));
+    } else if (drag.moved ||= Math.abs(x - drag.x) > 4) this.host.setRange(...[drag.from, timeline.beat(x)].sort((a, b) => a - b));
+  }
+
+  end(dropped) {
+    const { drag } = this;
+    this.drag = null;
+    this.canvas.style.cursor = "";
+    this.timeline.canvas.classList.remove("drop");
+    if (drag?.clip && dropped) this.host.use();
+  }
+
+  draw() {
+    const { host, timeline } = this, g = sheet(this.canvas);
+    if (!g) return;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight, lane = (TRACK - 10) / LANES;
+    host.tracks.forEach(({ notes, color, range, heard }, i) => {
+      const y = i * TRACK, [a, b] = range ? timeline.span(range) : notes.length ? [timeline.noteX(notes[0]) - 4, timeline.noteX(notes.at(-1)) + 8] : [0, 0];
+      g.fillStyle = color;
+      g.globalAlpha = heard ? 0.26 : 0.1; g.beginPath(); g.roundRect(a, y + 2, b - a, TRACK - 4, 5); g.fill();
+      for (const n of notes) {
+        const x = timeline.noteX(n), long = lengthOf(n) * timeline.zoom, at = y + 5 + timeline.laneOf(n.pos) * lane;
+        if (x > w || x + long < -4) continue;
+        if (long) { g.globalAlpha = heard ? 0.5 : 0.25; g.fillRect(x, at, long, lane - 0.5); }
+        g.globalAlpha = heard ? 1 : 0.6; g.fillRect(x, at, 3, lane - 0.5);
+      }
+      g.globalAlpha = 1; g.fillStyle = "#10131c"; g.fillRect(0, y + TRACK - 1, w, 1);
+    });
+    timeline.shade(g, h);
+    g.fillStyle = "#fff"; g.fillRect(timeline.x(host.first + host.cursor) - 0.75, 0, 1.5, h);
   }
 }

@@ -7,11 +7,12 @@ const SHAPES = [["Straight", "straight", ""], ["Around, clockwise", "ring", "cw"
 const BUTTONS = [..."12345678"], SENSORS = ["C", ...[..."ABDE"].flatMap((g) => BUTTONS.map((i) => g + i))];
 const LEAD = 4;   // beats heard before and after a candidate
 const WORK = { kind: "work" };
+const TRACK_COLORS = ["#5db4ff", "#ffbf3c", "#6bd968", "#ff7285", "#4fd6c8", "#ff9a5c", "#c7a5ff", "#e6e07a"], PLAIN = "#cfd2e6";
 
 const ed = {
   folder: null, state: null, saved: null, undo: [], redo: [], takes: [], slot: "5", audioId: null,
   src: WORK, other: null, candidates: [], job: null, inpaintModel: null, fillTouch: true,
-  notes: [], sel: new Set(), range: null, cursor: 0, clipboard: null, tool: "select", length_: 1, shape: SHAPES[0], group: "B", pending: null,
+  notes: [], tracks: [], clips: [], sel: new Set(), range: null, cursor: 0, clipboard: null, tool: "select", length_: 1, shape: SHAPES[0], group: "B", pending: null,
   get chart() { return this.state.charts[this.slot]; },
   get bpms() { return this.chart.bpms; },
   get first() { return this.state.first; },
@@ -20,7 +21,7 @@ const ed = {
   get accent() { return SLOT_COLORS[SLOTS[this.slot - 1]?.[0]] ?? "#b983ff"; },
 };
 const SLOT_COLORS = { easy: "#5db4ff", basic: "#6bd968", advanced: "#ffbf3c", expert: "#ff7285", master: "#b983ff", remaster: "#ecd9ff" };
-const edRing = new Ring($("ed-ring")), timeline = new Timeline($("ed-timeline"), ed);
+const edRing = new Ring($("ed-ring")), timeline = new Timeline($("ed-timeline"), ed), tracks = new Tracks($("ed-tracks"), timeline, ed);
 edRing.mode = "chart";
 edRing.time = () => ed.state ? ed.cursor : 0;
 
@@ -187,6 +188,8 @@ function heard() {
   return work;
 }
 
+const isHeard = (src) => ed.src === src || (src.take && ed.src.take === src.take);
+
 function listenTo(src) {
   if (src !== WORK) ed.other = src;
   ed.src = src;
@@ -208,8 +211,16 @@ function refresh() {
   renderInspector();
 }
 
-// ---------- editing: these are also what the timeline calls
+// ---------- editing: these are also what the timeline and the tracks call
 Object.assign(ed, {
+  listen(src) { if (!isHeard(src)) listenTo(src); },
+  use() {
+    if (ed.src.kind === "candidate") accept(ed.src);
+    else if (ed.src === WORK) toast("Pick a track first. Its passage then replaces the one in your chart.");
+    else if (!ed.range) toast("Drag along the track to pick a passage first.");
+    else useTake();
+  },
+
   select(notes) { ed.sel = new Set(notes); renderInspector(); },
   toggle(n) { if (!ed.sel.delete(n)) ed.sel.add(n); renderInspector(); },
   remove(n) { if (writable()) commit({}, { notes: ed.chart.notes.filter((m) => m !== n) }); },
@@ -393,23 +404,30 @@ async function editorJob(label, command, request) {
   }
 }
 
-const generateTake = guard(async () => {
+const generateTracks = guard(async () => {
   const list = models.filter((m) => !m.inpaint);
   if (!list.length) return getModels([FIRST_MODEL]);
   const host = el("div", { className: "picker" }), pick = modelPicker(host, list, list[0].path);
   const seed = input(Math.floor(Math.random() * 100000), { type: "number", min: 0, step: 1 }), variety = input(0.9, { type: "number", min: 0.1, max: 2, step: 0.05 });
-  const touch = el("input", { type: "checkbox", checked: true });
-  if (!await ask(`Generate a ${slotName(ed.slot)} ${ed.chart.level} take`, ["A whole new chart on this song's timing, kept beside yours.", host,
-    el("div", { className: "pair" }, field("Seed", seed), field("Variety", variety)), el("label", { className: "switch" }, touch, el("i"), el("span", { textContent: "Touch notes" }))],
+  const touch = el("input", { type: "checkbox", checked: true }), versions = input(3, { type: "number", min: 1, max: 8, step: 1 }), apart = el("input", { type: "checkbox" });
+  const split = el("label", { className: "switch", hidden: true }, apart, el("i"), el("span", { textContent: "Separate tracks for each model, no blending" }));
+  host.addEventListener("click", () => { split.hidden = !pick.value().includes(","); });
+  if (!await ask(`Generate ${slotName(ed.slot)} ${ed.chart.level} tracks`, ["Whole new charts on this song's timing, stacked under yours.", host, split,
+    el("div", { className: "triple" }, field("Versions", versions), field("First seed", seed), field("Variety", variety)), el("label", { className: "switch" }, touch, el("i"), el("span", { textContent: "Touch notes" }))],
     [["Cancel", false], ["Generate", true, true]])) return;
-  const checkpoint = pick.value();
-  if (!checkpoint) return toast("Pick at least one model.");
-  const take = await editorJob("Generating a take", "take", { folder: ed.folder, bpms: ed.bpms, first: ed.first, slot: +ed.slot, level: ed.chart.level, touch: touch.checked,
-    checkpoint, seed: Math.max(0, Math.floor(+seed.value)), temperature: +variety.value || 0.9 });
-  if (!take) return;
-  take.name = `${recipeName(take.recipe)} · seed ${take.recipe.seed}`;
-  ed.takes = [...ed.takes, take];
-  listenTo({ kind: "take", take });
+  const chosen = pick.value();
+  if (!chosen) return toast("Pick at least one model.");
+  const recipes = apart.checked ? chosen.split(",").map((m) => m.split("@")[0]) : [chosen], from = Math.max(0, Math.floor(+seed.value));
+  const queue = Array.from({ length: Math.min(8, Math.max(1, Math.floor(+versions.value))) }, (_, i) => recipes.map((checkpoint) => ({ checkpoint, seed: from + i }))).flat();
+  const request = { folder: ed.folder, bpms: ed.bpms, first: ed.first, slot: +ed.slot, level: ed.chart.level, touch: touch.checked, temperature: +variety.value || 0.9 };
+  for (const [i, version] of queue.entries()) {
+    const take = await editorJob(queue.length > 1 ? `Generating track ${i + 1} of ${queue.length}` : "Generating a track", "take", { ...request, ...version });
+    if (!take) return;
+    take.name = `${recipeName(take.recipe)} · seed ${take.recipe.seed}`;
+    ed.takes = [...ed.takes, take];
+    refresh();
+  }
+  toast(`${plural(queue.length, "track")} ready. Click one to hear it.`);
 });
 
 // ---------- inpainting
@@ -493,6 +511,7 @@ function frame() {
   const now = ed.first + ed.cursor, beat = secToBeat(ed.bpms, ed.cursor);
   $("ed-clock").textContent = `${Math.floor(now / 60)}:${(now % 60).toFixed(2).padStart(5, "0")}  ·  bar ${beat < 0 ? "–" : barBeat(beat)}`;
   timeline.draw();
+  tracks.draw();
 }
 
 // ---------- panels
@@ -522,20 +541,27 @@ const addDifficulty = guard(async () => {
   refresh();
 });
 
+// A take keeps its colour in the chart it was spliced into, also after it is renamed.
+const sameRecipe = (a, b) => a.recipe ? JSON.stringify(a.recipe) === JSON.stringify(b.recipe) : a.name === b.name;
+const colorOf = (x) => { const i = ed.takes.findIndex((t) => sameRecipe(t, x)); return i < 0 ? PLAIN : TRACK_COLORS[i % TRACK_COLORS.length]; };
+
 function renderSources() {
-  const row = (src, name, detail, extra = []) => {
-    const b = el("button", { onclick: () => listenTo(src) }, el("b", { textContent: name }), el("small", { textContent: detail }));
-    b.setAttribute("aria-current", ed.src === src || (src.take && ed.src.take === src.take));
-    return el("li", {}, b, ...extra);
+  const fill = (b, name, detail, src) => { b.replaceChildren(el("b", { textContent: name }), el("small", { textContent: detail })); b.onclick = () => listenTo(src); b.setAttribute("aria-current", !!isHeard(src)); return b; };
+  ed.tracks = [];
+  const row = (src, name, detail, notes, extra) => {
+    const color = src.take ? colorOf(src.take) : PLAIN, li = el("li", {}, fill(el("button"), name, detail, src), ...extra);
+    li.style.setProperty("--track", color);
+    ed.tracks.push({ src, notes, color, range: src.take ? null : [src.a, src.b], heard: isHeard(src) });
+    return li;
   };
   const small = (text, label, onclick) => el("button", { className: "mini", textContent: text, title: label, ariaLabel: label, onclick });
   const here = ed.takes.filter((t) => t.charts[ed.slot]), hidden = ed.takes.length - here.length;
+  fill($("ed-work"), "My chart", `${plural(ed.chart.notes.length, "note")} · the one you export`, WORK);
   $("ed-sources").replaceChildren(
-    row(WORK, "My chart", `${plural(ed.chart.notes.length, "note")} · the one you export`),
-    ...ed.candidates.filter((c) => c.slot === ed.slot).map((c) => row(c, `Candidate · seed ${c.recipe.seed}`, `${barBeat(c.a)} – ${barBeat(c.b)}`)),
+    ...ed.candidates.filter((c) => c.slot === ed.slot).map((c) => row(c, `Rewrite · seed ${c.recipe.seed}`, `${barBeat(c.a)} – ${barBeat(c.b)} · ${recipeName(c.recipe)}`, c.notes, [small("×", "Discard this rewrite", () => discard(c))])),
     ...here.map((take) => {
       const c = take.charts[ed.slot], timing = c.error ? null : takeNotes(take);
-      const li = row({ kind: "take", take }, take.name, c.error ? "Could not be read" : `${plural(timing.notes.length, "note")} · level ${c.level}${timing.exact ? "" : " · different timing"}`,
+      const li = row({ kind: "take", take }, take.name, c.error ? "Could not be read" : `${plural(timing.notes.length, "note")} · level ${c.level}${timing.exact ? "" : " · different timing"}`, timing?.notes ?? [],
         [small("✎", `Rename ${take.name}`, guard(async () => {
           const name = input(take.name);
           if (await ask("Rename take", [field("Name", name), el("p", { className: "recipe", textContent: recipeText(take.recipe) })], [["Cancel", false], ["Rename", true, true]]) && name.value.trim()) swapTake(take, { ...take, name: name.value.trim() });
@@ -545,7 +571,10 @@ function renderSources() {
       li.title = recipeText(take.recipe);
       return li;
     }), ...(hidden ? [el("li", { className: "hint", textContent: `${plural(hidden, "take")} without a ${slotName(ed.slot)} chart` })] : []));
+  $("ed-no-tracks").hidden = $("ed-sources").childElementCount > 0;
+  $("ed-tracks").style.height = `${ed.tracks.length * TRACK}px`;
   const used = ed.state.history.filter((h) => h.slot === +ed.slot);
+  ed.clips = used.map((h) => ({ range: h.range, color: colorOf(h) }));
   $("ed-history").replaceChildren(...(used.length ? [el("h3", { textContent: "Passages used" }), el("ul", {}, ...used.map((h) =>
     el("li", { title: recipeText(h.recipe) }, el("b", { textContent: `${barBeat(h.range[0])} – ${barBeat(h.range[1])}` }), ` ${h.name}${h.recipe && h.name === "Inpainted" ? ` · seed ${h.recipe.seed}` : ""}`)))] : []));
 }
@@ -561,7 +590,7 @@ function renderPassage() {
   const host = $("ed-passage"), { src } = ed, banner = $("ed-banner");
   banner.hidden = src === WORK;
   if (src !== WORK) banner.textContent = src.kind === "take" ? `Listening to ${src.take.name}` : "Listening to a candidate inside your chart";
-  if (!ed.range) return host.replaceChildren(el("h3", { textContent: "Passage" }), el("p", { className: "hint", textContent: "Drag across the bar numbers or waveform to pick a passage. Then loop it, compare it across takes, or have it rewritten." }));
+  if (!ed.range) return host.replaceChildren(el("h3", { textContent: "Passage" }), el("p", { className: "hint", textContent: "Drag along a track, the bar numbers or the waveform to pick a passage. Then loop it, switch tracks to compare, or have it rewritten." }));
   const [a, b] = ed.range, whole = Number.isInteger(+(a).toFixed(3)) && Number.isInteger(+(b).toFixed(3));
   const parts = [el("h3", { textContent: "Passage" }), el("p", { className: "span" }, el("b", { textContent: `${barBeat(a)} – ${barBeat(b)}` }), ` ${plural(+(b - a).toFixed(3), "beat")}`)];
   if (!whole) parts.push(el("button", { textContent: "Round to whole beats", onclick: () => { ed.range = [Math.floor(a + 1e-6), Math.ceil(b - 1e-6)]; ed.sel = new Set(ed.notes.filter((n) => inside(n, ...secs(ed.range)))); renderPassage(); renderInspector(); } }));
@@ -570,17 +599,20 @@ function renderPassage() {
     parts.push(el("p", { className: "recipe", textContent: recipeText(src.recipe) }), el("p", { className: "hint", textContent: src.notes.length ? `${plural(src.notes.length, "note")}, heard with ${LEAD} beats on each side.` : "The model left this passage empty." }),
       el("div", { className: "open" }, el("button", { className: "primary", textContent: "Accept", onclick: () => accept(src) }), el("button", { textContent: "Discard", onclick: () => discard(src) })));
   }
-  const list = models.filter((m) => m.inpaint), problem = list.length ? fillProblem() : null, box = [el("h3", { textContent: "Rewrite with the model" })];
-  if (!list.length) box.push(el("p", { className: "hint", textContent: "This needs the inpainting model. Everything else here works without it." }),
-    el("button", { textContent: "Get the model", disabled: running, onclick: guard(() => getModels(downloads.filter((d) => d.inpaint).map((d) => d.path))) }));
+  const own = models.filter((m) => m.inpaint), songs = models.filter((m) => !m.inpaint), blends = [REF_B, REF_C].every((p) => songs.some((m) => m.path === p)) ? BLENDS : [];
+  const list = [...own.map((m) => [m.path, `${m.name} · experimental`]), ...songs.map((m) => [m.path, m.name]), ...blends.map((b) => [`${REF_B}@${b},${REF_C}@${100 - b}`, `Blend · B ${b} / C ${100 - b}`])];
+  const problem = list.length ? fillProblem() : null, box = [el("h3", { textContent: "Rewrite with a model" })];
+  if (!list.length) box.push(el("p", { className: "hint", textContent: "This needs a model. Everything else here works without one." }),
+    el("button", { textContent: "Get a model", disabled: running, onclick: guard(() => getModels(downloads.filter((d) => d.inpaint).map((d) => d.path))) }));
   else {
-    ed.inpaintModel = list.some((m) => m.path === ed.inpaintModel) ? ed.inpaintModel : list[0].path;
-    const pick = choice(list.map((m) => [m.path, `${m.name} · experimental`]), ed.inpaintModel);
+    if (!list.some(([path]) => path === ed.inpaintModel)) ed.inpaintModel = list[0][0];
+    const pick = choice(list, ed.inpaintModel);
     pick.title = ed.inpaintModel;
-    pick.onchange = () => { ed.inpaintModel = pick.value; };
+    pick.onchange = () => { ed.inpaintModel = pick.value; renderPassage(); };
     const touch = el("input", { type: "checkbox", checked: ed.fillTouch, onchange: () => { ed.fillTouch = touch.checked; } });
     const mine = ed.candidates.some((c) => c.slot === ed.slot && c.a === a && c.b === b);
-    box.push(el("p", { className: "hint", textContent: "Writes new notes from the music and your notes on both sides. You hear it before anything changes." }), field("Model", pick),
+    box.push(el("p", { className: "hint", textContent: own.some((m) => m.path === ed.inpaintModel) ? "Writes new notes from the music and your notes on both sides. You hear it before anything changes."
+      : "Continues from your notes before the passage, four times, and keeps the version that leads best into the notes after it. You hear it before anything changes." }), field("Model", pick),
       el("label", { className: "switch" }, touch, el("i"), el("span", { textContent: "Touch notes" })),
       el("button", { textContent: mine ? "Try another seed" : "Write a new passage", disabled: !!problem || running, onclick: inpaint }));
     if (problem) box.push(el("p", { className: "warn", textContent: problem }));
@@ -725,7 +757,7 @@ $("ed-save").onclick = save;
 $("ed-export").onclick = exportChart;
 $("ed-take-adx").onclick = guard(async () => importTakes(await dialog.open({ multiple: true, filters: [{ name: "AstroDX chart", extensions: ["adx", "zip"] }] })));
 $("ed-take-folder").onclick = guard(async () => importTakes(await dialog.open({ directory: true })));
-$("ed-take-new").onclick = generateTake;
+$("ed-take-new").onclick = generateTracks;
 $("ed-models").onclick = $("get-models").onclick = guard(() => getModels());
 $("ed-cancel").onclick = () => invoke("cancel");
 $("ed-play").onclick = playEditor;
@@ -757,10 +789,18 @@ $("ed-ring").onpointerdown = (e) => {
 };
 $("ed-ring").onpointerup = (e) => { const pos = ringPos(e); if (ed.pending && pos && pos !== ed.pending) enterButton(pos); };
 
+function cycle(by) {
+  const all = [WORK, ...ed.tracks.map((t) => t.src)], at = all.findIndex(isHeard) + by;
+  if (!all[at]) return;
+  listenTo(all[at]);
+  $("ed-sources").children[at - 1]?.scrollIntoView({ block: "nearest" });
+}
+
 const KEYS = {
   Space: playEditor, KeyQ: () => setTool("select"), KeyW: () => setTool("tap"), KeyE: () => setTool("hold"), KeyR: () => setTool("slide"), KeyT: () => setTool("touch"), KeyY: () => setTool("touch_hold"),
   KeyB: () => flag("brk", isButton), KeyX: () => flag("ex", isButton), KeyF: () => flag("firework", (n) => !isButton(n)),
   KeyL: () => $("ed-loop").click(), KeyV: () => listenTo(ed.src === WORK ? ed.other ?? WORK : WORK), Delete: removeSelected, Backspace: removeSelected,
+  ArrowUp: () => cycle(-1), ArrowDown: () => cycle(1),
   Escape: () => { if (ed.pending) { ed.pending = null; renderTools(); } else if (ed.sel.size) ed.select([]); else ed.setRange(null); },
   Home: () => { ed.seek(ed.first); timeline.reveal(ed.first); }, End: () => { ed.seek(ed.length); timeline.reveal(ed.length); },
   BracketLeft: () => { $("ed-snap").selectedIndex = Math.max(0, $("ed-snap").selectedIndex - 1); }, BracketRight: () => { $("ed-snap").selectedIndex = Math.min(8, $("ed-snap").selectedIndex + 1); },
@@ -778,6 +818,7 @@ addEventListener("keydown", (e) => {
   else if (arrow) run = () => step(arrow, e.shiftKey);
   else if (digit) run = () => { const touch = ed.tool.startsWith("touch"); if (!e.repeat && (touch || digit !== "0")) enterButton(!touch ? digit : digit === "0" ? "C" : ed.group + digit); };
   else run = KEYS[e.code];
+  if (e.code === "Enter" && !e.repeat && !e.target.closest("button, summary")) run = ed.use;
   if (run) { e.preventDefault(); run(); }
 });
 

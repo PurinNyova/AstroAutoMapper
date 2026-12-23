@@ -1,4 +1,5 @@
 """Fill a gap using the audio and chart context on either side of it."""
+from __future__ import annotations
 import math
 
 import torch
@@ -6,6 +7,9 @@ import torch
 from . import tokens as T
 from .features import CTX_MAX, audio_crop
 from .generate import sample_window
+
+BAR = 4 * T.TPB
+TRIES = 4   # versions a whole-song model writes before the best lead-out is kept
 
 
 def prompt(events, start, end, prefix, remap=None):
@@ -61,6 +65,44 @@ def check_selection(chart, start, end):
                     raise ValueError('Hold or slide crosses the selection; expand it to include the full action')
 
 
+def continue_gap(model, mel, bpms, first, events, start, end, prefix, touch, rng):
+    """Whole-song models only know what came before. Let one continue from there a few times, and keep the version after
+    which it finds the existing following notes most likely."""
+    device = rng.device
+
+    def window(ev, w0):   # the prompt these models were trained on: measure-aligned, previous window as context
+        mem = model.encode(*(x[None].to(device).float() for x in map(torch.as_tensor, audio_crop(mel, bpms, first, w0))))
+        context = T.window_tokens(ev, w0 - T.W)[-CTX_MAX:] if w0 else []
+        return mem, prefix + [T.SEP_CTX] + context + [T.SEP_GEN] + T.window_tokens(ev, w0)
+
+    before = {t: n for t, n in events.items() if t < start}
+    after = {t: n for t, n in events.items() if t >= end}
+    w0 = start - start % BAR
+    if end > w0 + T.W:
+        w0 = start
+    e0 = end - end % BAR
+    following = len(T.window_tokens(after, e0))
+    mem, seq = window(before, w0)
+    best = None
+    for _ in range(TRIES if following else 1):
+        grammar = GapGrammar(bpms, w0, end, touch)
+        grammar.min_time = start - w0
+        gen = sample_window(model, mem, seq, grammar, end - w0, .9, .95, rng, stop_past=True)
+        if not grammar.done:
+            continue
+        new = T.decode_events(gen, w0)
+        score = 0.
+        if following:
+            out_mem, out = window({**before, **dict(new), **after}, e0)
+            at = len(out) - following
+            out = torch.tensor([out[:model.max_len]], device=device)
+            logp = model.decode(out_mem, out)[0].float().log_softmax(-1)
+            score = logp[at - 1:-1].gather(1, out[0, at:, None]).sum().item()
+        if best is None or score > best[0]:
+            best = score, new
+    return best and best[1]
+
+
 @torch.no_grad()
 def fill(model, mel, chart, first, slot, level, start, end, *, touch=True, seed=0):
     """Return only new groups in [start, end); never round-trip the rest through tokens."""
@@ -70,11 +112,17 @@ def fill(model, mel, chart, first, slot, level, start, end, *, touch=True, seed=
     if slot not in range(1, 7) or level not in T.LEVELS:
         raise ValueError('Expected slot 1–6 and a supported level')
     device = next(model.parameters()).device
-    seq = prompt(T.chart_events(chart), start, end, T.prefix(slot, level, None, touch))
+    rng = torch.Generator(device=device).manual_seed(seed)
+    events, prefix = T.chart_events(chart), T.prefix(slot, level, None, touch)
+    if not model.inpaint:
+        new = continue_gap(model, mel, chart.bpms, first, events, start, end, prefix, touch, rng)
+        if new is None:
+            raise ValueError('Incomplete passage; select fewer beats')
+        return T.events_to_chart(new, chart.bpms).groups
+    seq = prompt(events, start, end, prefix)
     crop, phase = audio_crop(mel, chart.bpms, first, start)
     mem = model.encode(crop[None].to(device).float(), torch.from_numpy(phase)[None].to(device))
     grammar = GapGrammar(chart.bpms, start, end, touch)
-    rng = torch.Generator(device=device).manual_seed(seed)
     gen = sample_window(model, mem, seq, grammar, end - start, .9, .95, rng)
     if not grammar.done:
         raise ValueError('Incomplete passage; select fewer beats')
