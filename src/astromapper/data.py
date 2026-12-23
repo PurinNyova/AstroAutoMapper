@@ -1,7 +1,9 @@
 """Training windows from cache/: (mel crop, beat-phase features, token sequence, loss mask)."""
 from __future__ import annotations
 
+import hashlib
 import random
+from collections import defaultdict
 
 import numpy as np
 import torch
@@ -15,6 +17,27 @@ AUDIO_FRAMES = 2000      # 20 s from 2 beats before the window
 CTX_MAX = 384
 SEQ_MAX = 1024
 PRE_BEATS = 2
+
+
+def group_audio_splits(charts, audio_paths):
+    """Keep identical tracks together. Never move old training audio into an evaluation split."""
+    by_size = defaultdict(list)
+    for sid, path in audio_paths.items():
+        by_size[path.stat().st_size].append(sid)
+    splits = {c['sid']: c['split'] for c in charts}
+    for ids in by_size.values():
+        if len(ids) == 1:
+            continue
+        by_hash = defaultdict(list)
+        for sid in ids:
+            with audio_paths[sid].open('rb') as f:
+                by_hash[hashlib.file_digest(f, 'sha256').digest()].append(sid)
+        for group in by_hash.values():
+            split = min((splits[s] for s in group), key=('train', 'val', 'test').index)
+            for sid in group:
+                splits[sid] = split
+    for c in charts:
+        c['split'] = splits[c['sid']]
 
 
 def phase_features(bpms, first: float, w0_beat: float, n: int, start_sec: float) -> np.ndarray:

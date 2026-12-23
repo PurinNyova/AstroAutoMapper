@@ -1,5 +1,7 @@
 # AstroMapper
 
+[Download models](https://github.com/PurinNyova/AstroAutoMapper/releases/tag/models-v1) · [AGPL-3.0-only](LICENSE) · [Model licensing and third-party notices](NOTICE.md)
+
 Generates an AstroDX / simai chart (`maidata.txt` + `track.mp3` + `bg.png`) from song audio at a requested difficulty.
 Architecture: Beat This! timing stage -> 80-bin log-mel -> Whisper-base encoder (fine-tuned) -> autoregressive
 transformer decoder over 16-beat windows, beat-quantized tokens (1/96 measure), grammar-masked decoding.

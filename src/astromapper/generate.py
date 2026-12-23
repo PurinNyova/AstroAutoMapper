@@ -26,10 +26,12 @@ class Ensemble:
         return p.clamp_min(1e-30).log()
 
 
-def load_model(path, device="cuda") -> Mapper:
+def load_model(path, device="cuda", *, inpaint=False) -> Mapper:
     if "," in str(path):   # "a.pt,b.pt" -> ensemble
-        return Ensemble([load_model(p, device) for p in str(path).split(",")])
-    ck = torch.load(path, map_location="cpu", weights_only=False)
+        return Ensemble([load_model(p, device, inpaint=inpaint) for p in str(path).split(",")])
+    ck = torch.load(path, map_location="cpu", weights_only=True)
+    if bool(ck['cfg'].get('inpaint')) != inpaint:
+        raise ValueError('Use an inpainting checkpoint for section edits and a whole-song checkpoint for generation')
     m = Mapper(ck["cfg"]["encoder"], **ck["cfg"].get("model", {}))
     m.load_state_dict(ck["model"])
     return m.to(device).eval()
@@ -67,6 +69,29 @@ def max_repeat_bars(ev: dict[int, list[list[int]]], from_bar: int = 0) -> int:
     return best
 
 
+def sample_window(model, mem, seq, g, last_t, temp, top_p, g_rng):
+    device = g_rng.device
+    gen = []
+    for _ in range(model.max_len - len(seq) - 1):
+        x = torch.tensor([seq + gen], device=device)
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device.type == 'cuda'):
+            logits = model.decode(mem, x)[0, -1].float()
+        allowed = g.mask()
+        allowed[T.T0 + max(last_t, 0):T.T0 + T.W] = False
+        if not allowed.any():
+            raise ValueError('No legal continuation for this note group')
+        logits[~torch.from_numpy(allowed).to(device)] = -float('inf')
+        p = torch.softmax(logits / temp, -1)
+        sp, si = p.sort(descending=True)
+        sp = sp * (sp.cumsum(0) - sp < top_p)
+        tok = int(si[torch.multinomial(sp / sp.sum(), 1, generator=g_rng)])
+        g.step(tok)
+        if tok == T.EOS:
+            break
+        gen.append(tok)
+    return gen
+
+
 @torch.no_grad()
 def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, level: str, touch: bool,
              des: str | None = None, temperature: float = 0.9, top_p: float = 0.95, seed: int = 0,
@@ -89,23 +114,7 @@ def generate(model: Mapper, mel: torch.Tensor, bpms, first: float, slot: int, le
         for attempt in range(tries if max_repeat > 0 else 1):
             temp = temperature + 0.1 * attempt   # retries get progressively more varied
             g = T.Grammar(touch=touch, occ=occ)
-            gen = []
-            for _ in range(model.max_len - len(seq) - 1):
-                x = torch.tensor([seq + gen], device=device)
-                with torch.autocast("cuda", dtype=torch.bfloat16):
-                    logits = model.decode(mem, x)[0, -1].float()
-                allowed = g.mask()
-                allowed[T.T0 + max(last_t, 0):T.T0 + T.W] = False   # nothing after the audio ends
-                logits[~torch.from_numpy(allowed).to(device)] = -float("inf")
-                p = torch.softmax(logits / temp, -1)
-                sp, si = p.sort(descending=True)
-                keep = sp.cumsum(0) - sp < top_p
-                sp = sp * keep
-                tok = int(si[torch.multinomial(sp / sp.sum(), 1, generator=g_rng)])
-                g.step(tok)
-                if tok == T.EOS:
-                    break
-                gen.append(tok)
+            gen = sample_window(model, mem, seq, g, last_t, temp, top_p, g_rng)
             if not g.done:   # ran out of length: drop the unfinished trailing note group
                 while gen and not (T.T0 <= gen[-1] < T.T0 + T.W):
                     gen.pop()

@@ -1,13 +1,15 @@
 """Build cache/: per-song mel (fp16 .pt) and cache/charts.pt (events, tempo map, conditioning, split).
-Utage (slot 7) excluded. Split by song: md5(folder) % 20 == 0 test, == 1 val, else train."""
+Utage (slot 7) excluded. Folder-based splits grouped by identical audio."""
 import hashlib, pathlib, sys
 import torch
 from astromapper.simai import read_maidata, parse_chart
 from astromapper import tokens as T
+from astromapper.data import group_audio_splits
 from astromapper.features import load_audio, log_mel
 
 out = pathlib.Path("cache"); (out / "mel").mkdir(parents=True, exist_ok=True)
 charts, skipped = [], 0
+audio_paths = {}
 dirs = sorted(p for p in pathlib.Path("dataset").iterdir() if (p / "maidata.txt").exists())
 for i, d in enumerate(dirs):
     audio = next((p for p in d.iterdir() if p.stem == "track"), None)
@@ -32,6 +34,8 @@ for i, d in enumerate(dirs):
         charts.append(dict(song=d.name, sid=sid, split=split, slot=slot, level=kv.get(f"lv_{slot}", ""),
                            des=kv.get(f"des_{slot}") or kv.get("des", ""), touch=touch, first=first,
                            bpms=ch.bpms, events=T.chart_events(ch)))
+    if found:
+        audio_paths[sid] = audio
     mp = out / "mel" / f"{sid}.pt"
     if found and not mp.exists():
         try:
@@ -40,5 +44,6 @@ for i, d in enumerate(dirs):
             print("audio fail", d.name.encode("ascii", "replace"), e)
     if i % 100 == 0:
         print(i, len(charts), flush=True)
+group_audio_splits(charts, audio_paths)
 torch.save(charts, out / "charts.pt")
 print("charts", len(charts), "skipped", skipped, {s: sum(c["split"] == s for c in charts) for s in ("train", "val", "test")})

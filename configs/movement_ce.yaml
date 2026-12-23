@@ -1,0 +1,13 @@
+out: runs/movement_ce
+encoder: whisper
+init: checkpoints/best.pt
+freeze_audio: true
+keep_all: true
+wandb: false
+seed: 0
+steps: 2000
+warmup: 100
+batch: 24
+lr: 1.0e-5
+eval_every: 250
+model: {d: 512, layers: 6, heads: 8}

@@ -1,6 +1,7 @@
 [project]
 name = "astromapper"
 version = "0.1.0"
+license = "AGPL-3.0-only"
 description = "Add your description here"
 authors = [
     { name = "PurinNyova", email = "FionaSherleen2005@outlook.com" }
