@@ -1,6 +1,6 @@
 // The chart editor. Every change builds a new state from the old one (see commit), so undo just goes back to a kept state
 // and a take, a failed job or a rejected candidate can never have touched the working chart.
-const TOOLS = [["select", "Select", "Q"], ["tap", "Tap", "W"], ["hold", "Hold", "E"], ["slide", "Slide", "R"], ["touch", "Touch", "T"], ["touch_hold", "Touch hold", "Y"]];
+const TOOLS = [["select", "Select", "Q"], ["tap", "Tap", "W"], ["hold", "Hold", "E"], ["slide", "Slide", "R"], ["touch", "Touch", "T"], ["touch_hold", "Touch hold", "Y"], ["razor", "Razor", "C"]];
 const SHAPES = [["Straight", "straight", ""], ["Around, clockwise", "ring", "cw"], ["Around, counter-clockwise", "ring", "ccw"], ["Through the centre", "fold", ""],
   ["Curve, clockwise", "curve", "cw"], ["Curve, counter-clockwise", "curve", "ccw"], ["Edge loop, clockwise", "edgecurve", "cw"], ["Edge loop, counter-clockwise", "edgecurve", "ccw"],
   ["Zigzag S", "zigzag", "s"], ["Zigzag Z", "zigzag", "z"], ["Corner", "edgefold", ""], ["Fan", "fan", ""]];
@@ -12,7 +12,7 @@ const TRACK_COLORS = ["#5db4ff", "#ffbf3c", "#6bd968", "#ff7285", "#4fd6c8", "#f
 const ed = {
   folder: null, state: null, saved: null, undo: [], redo: [], takes: [], slot: "5", audioId: null,
   src: WORK, other: null, candidates: [], job: null, inpaintModel: null, fillTouch: true,
-  notes: [], tracks: [], clips: [], sel: new Set(), range: null, cursor: 0, clipboard: null, tool: "select", length_: 1, shape: SHAPES[0], group: "B", pending: null,
+  notes: [], tracks: [], clips: [], picked: [], sel: new Set(), range: null, cursor: 0, clipboard: null, tool: "select", length_: 1, shape: SHAPES[0], group: "B", pending: null,
   get chart() { return this.state.charts[this.slot]; },
   get bpms() { return this.chart.bpms; },
   get first() { return this.state.first; },
@@ -70,13 +70,21 @@ const openInEditor = guard(async (path, slot) => {
   if (song) enter(song, slot, song.resumed ? "Continuing your earlier edit of this song." : "This is a copy. The original stays as it is.");
 });
 
+// 0.2.0 only logged where passages went. Those become clips with nothing underneath.
+function layered(chart, saved, history) {
+  if (saved) return { ...chart, base: saved.base, clips: saved.clips, notes: compose(saved.base, saved.clips, chart.bpms) };
+  const of = owner(history, chart.bpms);
+  return { ...chart, base: chart.notes.filter((n) => !of(n.t)), clips: history.map((h) => ({ range: h.range, name: h.name, recipe: h.recipe, notes: chart.notes.filter((n) => of(n.t) === h) })) };
+}
+
 function enter(song, slot, message) {
   const charts = {};
-  for (const [s, c] of Object.entries(song.charts)) charts[s] = c.error ? { ...c, bpms: [[0, 0, 120]], notes: [] } : { level: c.level, des: c.des, bpms: c.bpms, end: c.end, notes: flatten(c), flags: c.flags };
+  for (const [s, c] of Object.entries(song.charts)) charts[s] = c.error ? { ...c, bpms: [[0, 0, 120]], notes: [], base: [], clips: [] }
+    : layered({ level: c.level, des: c.des, bpms: c.bpms, end: c.end, notes: flatten(c), flags: c.flags }, song.layers?.[s], song.history.filter((h) => h.slot === +s));
   const slots = Object.keys(charts);
-  Object.assign(ed, { folder: song.folder, audioId: song.audioId, undo: [], redo: [], takes: song.takes, src: WORK, other: null, candidates: [], range: null, cursor: 0,
+  Object.assign(ed, { folder: song.folder, audioId: song.audioId, undo: [], redo: [], takes: song.takes, src: WORK, other: null, candidates: [], range: null, picked: [], cursor: 0,
     slot: slots.includes(String(slot)) ? String(slot) : slots.find((s) => !charts[s].error) ?? slots[0],
-    state: { title: song.title, artist: song.artist, first: song.first, charts, history: song.history } });
+    state: { title: song.title, artist: song.artist, first: song.first, charts } });
   ed.saved = { state: ed.state, takes: ed.takes };
   ed.sel = new Set();
   view("idle", $("centre-big").textContent, $("centre-small").textContent);
@@ -89,7 +97,8 @@ function enter(song, slot, message) {
   timeline.peaks = null;
   if (song.audio) timeline.loadWave(audio.src).catch((e) => toast(`No waveform: ${e.message}`));
   refresh();
-  if (message) toast(message);
+  if (song.detached) toast("This chart was changed outside the editor, so its clips were merged into it.");
+  else if (message) toast(message);
 }
 
 async function mayLeave() {
@@ -114,16 +123,18 @@ async function leave() {
 }
 
 async function save() {
-  const { state, takes } = ed, before = ed.saved.state.charts, charts = {};
+  const { state, takes } = ed, before = ed.saved.state.charts, charts = {}, layers = {};
   for (const [s, c] of Object.entries(state.charts)) {
     if (c.error) continue;   // could not be read, so it is left exactly as it is
     const same = before[s] && before[s].notes === c.notes && before[s].bpms === c.bpms;
     charts[s] = { level: c.level, des: c.des, chart: same ? null : { bpms: c.bpms, end: c.end, groups: toGroups(c.notes, c.bpms) } };
+    // shortcut: every clip stores its whole take so it can be trimmed back out, share them by reference if editor.json gets slow
+    if (c.clips.length) layers[s] = { base: c.base, clips: c.clips };
   }
   const plain = takes.map((t) => ({ ...t, charts: Object.fromEntries(Object.entries(t.charts).map(([s, c]) => [s, { level: c.level, text: c.text }])) }));
   $("ed-state").textContent = "Saving…";
   try {
-    const r = await bridge("save", { folder: ed.folder, title: state.title, artist: state.artist, first: state.first, charts, takes: plain, history: state.history });
+    const r = await bridge("save", { folder: ed.folder, title: state.title, artist: state.artist, first: state.first, charts, takes: plain, history: [], layers });
     ed.saved = { state, takes };
     ed.flags = r.flags;
     renderBar();
@@ -149,7 +160,12 @@ function commit(patch, chartPatch, sel = []) {
   ed.undo.push(ed.state);
   ed.redo = [];
   ed.state = { ...ed.state, ...patch };
-  if (chartPatch) ed.state.charts = { ...ed.state.charts, [ed.slot]: { ...ed.chart, ...chartPatch } };
+  if (chartPatch) {
+    const next = { ...ed.chart, ...chartPatch };
+    if (chartPatch.clips) next.notes = compose(next.base, next.clips, next.bpms);
+    else if (chartPatch.notes) Object.assign(next, relayer(ed.chart, chartPatch.notes));
+    ed.state.charts = { ...ed.state.charts, [ed.slot]: next };
+  }
   ed.sel = new Set(sel);
   refresh();
 }
@@ -192,6 +208,7 @@ const isHeard = (src) => ed.src === src || (src.take && ed.src.take === src.take
 
 function listenTo(src) {
   if (src !== WORK) ed.other = src;
+  if (src.kind === "candidate") ed.range = [src.a, src.b];
   ed.src = src;
   ed.sel = new Set();
   ed.pending = null;
@@ -201,6 +218,7 @@ function listenTo(src) {
 function refresh() {
   if (ed.src.kind === "take" && !takeNotes(ed.src.take)) ed.src = WORK;
   ed.notes = heard();
+  ed.picked = ed.picked.filter((c) => ed.chart.clips.includes(c));
   document.body.dataset.slot = SLOTS[ed.slot - 1]?.[0] ?? "remaster";
   edRing.load(ed.notes);
   hits = [...new Set(ed.notes.map((n) => n.t + ed.first))];
@@ -213,16 +231,68 @@ function refresh() {
 
 // ---------- editing: these are also what the timeline and the tracks call
 Object.assign(ed, {
+  work() { ed.listen(WORK); },
   listen(src) { if (!isHeard(src)) listenTo(src); },
-  use() {
+  previewDrop(track, delta) {
+    if (!isHeard(track.src) || ed.chart.error) return null;
+    const { color, notes } = track;
+    if (track.range) return { color, notes, ranges: [track.range], blocked: stale(track.src) };
+    if (!ed.range) return null;
+    const [start, end] = ed.range, by = delta ? Math.max(-start, magnet([start, end], delta)) : 0;
+    const { name, recipe } = track.src.take;
+    return { by, ...stage([shiftClip({ range: [start, end], name, recipe, notes }, by)]) };
+  },
+
+  pick(clips) { ed.sel = new Set(); ed.picked = clips; renderInspector(); },
+  // edge: 0 or 1 to trim that end, null to move every picked clip. Null when nothing changes.
+  dragClip(clip, edge, delta, rippling) {
+    const [a, b] = clip.range;
+    if (edge == null) return moveClips(magnet([a, b], delta, ed.picked));
+    const to = clip.range[edge] + magnet([clip.range[edge]], delta, [clip]), end = edge ? Math.max(a + ed.step, to) : Math.max(0, Math.min(b - ed.step, to));
+    if (Math.abs(end - clip.range[edge]) < 1e-6) return null;
+    if (!rippling) return stage([{ ...clip, range: edge ? [a, end] : [end, b] }], [clip]);
+    const by = edge ? end - b : a - end, beat = edge ? b : Math.max(a, end), next = ripple(ed.chart, beat, by, clip), range = [a, b + by];
+    const own = next.clips.findLast((c) => c.range.every((x, i) => Math.abs(x - range[i]) < 1e-6)), span = secs(range);
+    return { next, picked: [own], ranges: [range], color: colorOf(own), chart: compose(next.base, next.clips, ed.bpms), notes: own.notes.filter((n) => inside(n, ...span)),
+      blocked: crossing(ed.chart.notes, ...secs([beat + Math.min(by, 0), beat])).length + crossing(own.notes, ...span).length > 0 };
+  },
+  placeClip(drop) {
+    if (!drop || !writable()) return;
+    if (drop.blocked) return toast("That would cut a hold or slide. Try another edge or place.");
+    lay(drop.next, drop.picked);
+  },
+  // Takes the picked clips, or else the marked passage, out of the song and pulls everything after it earlier.
+  rippleDelete() {
+    if (!writable()) return;
+    const spans = [];
+    for (const [a, b] of (ed.picked.length ? ed.picked.map((c) => c.range) : ed.range ? [ed.range] : []).toSorted((x, y) => x[0] - y[0])) {
+      const last = spans.at(-1);
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else spans.push([a, b]);
+    }
+    if (!spans.length) return toast("Pick a clip or mark a passage first.");
+    if (spans.some((s) => crossing(ed.chart.notes, ...secs(s)).length)) return toast("A hold or slide runs across the edge, so this can't be closed up.");
+    ed.range = null;
+    lay(spans.reduceRight((chart, [a, b]) => ({ ...chart, ...ripple(chart, b, a - b) }), ed.chart));
+    toast("Everything after it moved earlier, so check it against the music. Undo brings it back.");
+  },
+  razor(at) {
+    if (!writable()) return;
+    const beat = snap(at), t = beatToSec(ed.bpms, beat);
+    if (crossing(ed.chart.notes, t, t).length) return toast("A hold or slide runs through here. Cut before or after it.");
+    const cut = razor(ed.chart, beat, ed.step);
+    if (cut) lay(cut, cut.clips.filter((c) => c.range[0] === beat && !ed.chart.clips.includes(c)));
+  },
+
+  use(drop) {
+    if (ed.chart.error) return writable();
     if (ed.src.kind === "candidate") accept(ed.src);
     else if (ed.src === WORK) toast("Pick a track first. Its passage then replaces the one in your chart.");
     else if (!ed.range) toast("Drag along the track to pick a passage first.");
-    else useTake();
+    else useTake(drop);
   },
 
-  select(notes) { ed.sel = new Set(notes); renderInspector(); },
-  toggle(n) { if (!ed.sel.delete(n)) ed.sel.add(n); renderInspector(); },
+  select(notes) { ed.picked = []; ed.sel = new Set(notes); renderInspector(); },
+  toggle(n) { ed.picked = []; if (!ed.sel.delete(n)) ed.sel.add(n); renderInspector(); },
   remove(n) { if (writable()) commit({}, { notes: ed.chart.notes.filter((m) => m !== n) }); },
 
   add(notes) {
@@ -260,8 +330,16 @@ Object.assign(ed, {
   },
 
   setRange(a, b) {
+    if (ed.src.kind === "candidate") ed.work();
+    ed.picked = [];
     if (a == null) ed.range = null;
-    else { const start = snap(a); ed.range = [start, Math.max(start + ed.step, snap(b))]; ed.sel = new Set(ed.notes.filter((n) => inside(n, ...secs(ed.range)))); }
+    else {
+      const start = snap(a), end = Math.max(start + ed.step, snap(b));
+      if (ed.range?.[0] === start && ed.range[1] === end) return;
+      ed.range = [start, end];
+      const [x, y] = secs(ed.range);
+      ed.sel = new Set(ed.notes.filter((n) => inside(n, x, y)));
+    }
     renderPassage();
     renderInspector();
   },
@@ -278,8 +356,35 @@ Object.assign(ed, {
   },
 });
 
+// How many beats a drag moves these edges: onto the edge of another clip within 8 pixels, or else along the grid.
+function magnet(edges, delta, moving = []) {
+  const off = (by) => Math.abs(beatToSec(ed.bpms, edges[0] + by) - beatToSec(ed.bpms, edges[0] + delta)) * timeline.zoom;
+  const pulls = ed.chart.clips.filter((c) => !moving.includes(c)).flatMap((c) => c.range.flatMap((to) => edges.map((e) => to - e))).filter((by) => off(by) < 8);
+  return pulls.sort((x, y) => off(x) - off(y))[0] ?? snap(edges[0] + delta) - edges[0];
+}
+
+const shiftClip = (c, by, from = ed.bpms) => by || from !== ed.bpms ? { ...c, range: c.range.map((b) => b + by), notes: c.notes.map((n) => retime(n, ed.bpms, n.beat + by, from)) } : c;
+
+function moveClips(beats) {
+  const old = ed.chart.clips.filter((c) => ed.picked.includes(c)), by = Math.max(beats, -Math.min(...old.map((c) => c.range[0])));
+  return old.length && Math.abs(by) > 1e-6 ? stage(old.map((c) => shiftClip(c, by)), old) : null;
+}
+
+// How the chart would look with these clips on top, instead of the old ones.
+function stage(clips, old = []) {
+  const rest = ed.chart.clips.filter((c) => !old.includes(c)), chart = compose(ed.chart.base, rest, ed.bpms);
+  return { next: { clips: [...rest, ...clips] }, picked: clips, chart, ranges: clips.map((c) => c.range), color: colorOf(clips[0]), notes: compose([], clips, ed.bpms),
+    blocked: clips.some((c) => crossing(chart, ...secs(c.range)).length + crossing(c.notes, ...secs(c.range)).length > 0) };
+}
+
+function lay({ base = ed.chart.base, clips }, picked = []) {
+  ed.picked = picked;
+  commit({}, { base, clips });
+  if (clips.some((c) => crossing(ed.chart.notes, ...secs(c.range)).length)) toast("A hold or slide now runs across the edge of a clip.");
+}
+
 function newNote(pos, beat, beats = ed.length_, end = null) {
-  const kind = ed.tool === "select" ? "tap" : ed.tool, bpms = ed.bpms, t = beatToSec(bpms, beat), after = (b) => beatToSec(bpms, beat + b) - t;
+  const kind = ["select", "razor"].includes(ed.tool) ? "tap" : ed.tool, bpms = ed.bpms, t = beatToSec(bpms, beat), after = (b) => beatToSec(bpms, beat + b) - t;
   const n = { pos, kind, brk: false, ex: false, firework: false, mine: false, star: "", nostar: "", dur: null, slides: [], t, beat, broken: false };
   if (kind.endsWith("hold")) n.dur = after(beats);
   if (kind === "slide") {
@@ -310,6 +415,11 @@ function enterButton(b) {
 }
 
 const copy = () => {
+  if (!ed.sel.size && ed.picked.length) {
+    const clips = ed.chart.clips.filter((c) => ed.picked.includes(c));
+    ed.clipboard = { clips, bpms: ed.bpms, from: Math.min(...clips.map((c) => c.range[0])) };
+    return toast(`Copied ${plural(clips.length, "clip")}.`);
+  }
   if (!ed.sel.size) return;
   const notes = [...ed.sel];
   ed.clipboard = { notes, bpms: ed.bpms, from: ed.range && notes.every((n) => inside(n, ...secs(ed.range))) ? ed.range[0] : Math.min(...notes.map((n) => n.beat)) };
@@ -317,12 +427,17 @@ const copy = () => {
 };
 const paste = () => {
   if (!ed.clipboard) return;
-  const { notes, bpms, from } = ed.clipboard, at = snap(secToBeat(ed.bpms, ed.cursor));
+  const { notes, clips, bpms, from } = ed.clipboard, at = snap(secToBeat(ed.bpms, ed.cursor));
+  if (clips) return ed.placeClip(stage(clips.map((c) => ({ ...shiftClip(c, at - from, bpms) }))));
   ed.add(notes.map((n) => retime(n, ed.bpms, at + n.beat - from, bpms)));
 };
-const removeSelected = () => { if (ed.sel.size && writable()) commit({}, { notes: ed.chart.notes.filter((n) => !ed.sel.has(n)) }); };
+const removeSelected = () => {
+  if (!(ed.sel.size || ed.picked.length) || !writable()) return;
+  if (ed.sel.size) commit({}, { notes: ed.chart.notes.filter((n) => !ed.sel.has(n)) });
+  else lay({ clips: ed.chart.clips.filter((c) => !ed.picked.includes(c)) });
+};
 const change = (fn) => ed.replace([...ed.sel], [...ed.sel].map(fn));
-const nudge = (beats) => { if (ed.sel.size && Math.min(...[...ed.sel].map((n) => n.beat)) + beats >= -1e-6) change((n) => retime(n, ed.bpms, n.beat + beats)); };
+const nudge = (beats) => { if (ed.picked.length) ed.placeClip(moveClips(beats)); else if (ed.sel.size && Math.min(...[...ed.sel].map((n) => n.beat)) + beats >= -1e-6) change((n) => retime(n, ed.bpms, n.beat + beats)); };
 const flag = (key, ok) => { const all = [...ed.sel].filter(ok); if (all.length) { const on = !all.every((n) => n[key]); change((n) => ok(n) ? { ...n, [key]: on } : n); } };
 
 function step(dir, extend) {
@@ -352,19 +467,21 @@ async function offerGrow(count, charts) {
   if (ok) ed.setRange(...next);
 }
 
-const useTake = guard(async () => {
-  const { take } = ed.src, chart = ed.chart, incoming = takeNotes(take), [a, b] = secs(ed.range), work = chart.notes;
-  const cut = crossing(work, a, b).length + crossing(incoming.notes, a, b).length;
+const useTake = guard(async (drop) => {
+  const { take } = ed.src, chart = ed.chart, incoming = takeNotes(take), range = drop?.ranges[0] ?? ed.range, [a, b] = secs(range), work = chart.notes;
+  const cut = crossing(work, a, b).length + crossing(incoming.notes, ...secs(ed.range)).length;
+  if (cut && drop?.by) return toast("That overwrite would cut a hold or slide. Trim the source or move the drop.");
   if (cut) return offerGrow(cut, [work, incoming.notes]);
   const doubts = [];
-  if (!incoming.exact) doubts.push(`Its timing differs${Math.abs(incoming.shift) >= 5e-4 ? ` (first beat ${Math.round(Math.abs(incoming.shift) * 1000)} ms ${incoming.shift > 0 ? "later" : "earlier"})` : " (another BPM)"}. The notes will keep their place in the audio, which may be off your beat grid.`);
+  if (!incoming.exact) doubts.push(`Its timing differs${Math.abs(incoming.shift) >= 5e-4 ? ` (first beat ${Math.round(Math.abs(incoming.shift) * 1000)} ms ${incoming.shift > 0 ? "later" : "earlier"})` : " (another BPM)"}. Notes may be off your beat grid.`);
   if (take.audio !== ed.audioId) doubts.push("It was made for a different audio file, so it may not line up with this one.");
   if (doubts.length && !await ask("This take doesn't match your chart's timing", doubts, [["Cancel", false], ["Use it anyway", true, true]])) return;
   if (ed.chart !== chart) return;
-  const notes = splice(work, incoming.notes, a, b), out = work.filter((n) => inside(n, a, b)).length;
+  const { next, picked, notes } = drop ?? stage([{ range, name: take.name, recipe: take.recipe, notes: incoming.notes }]), out = work.filter((n) => inside(n, a, b)).length;
+  ed.range = range;
   ed.src = WORK;
-  commit({ history: [...ed.state.history, { slot: +ed.slot, range: ed.range, name: take.name, recipe: take.recipe }] }, { notes }, notes.filter((n) => inside(n, a, b)));
-  toast(`Replaced ${plural(out, "note")} with ${ed.sel.size} from “${take.name}”.`);
+  lay(next, picked);
+  toast(`Covered ${plural(out, "note")} with ${notes.length} from “${take.name}”.`);
 });
 
 // ---------- takes
@@ -465,11 +582,11 @@ function stale(c) {
 
 function accept(c) {
   if (stale(c)) return toast("You changed this passage after asking for it, so it wasn't replaced. Discard this one and try again.");
-  const notes = splice(ed.chart.notes, c.notes, ...secs([c.a, c.b]));
+  const clip = { range: [c.a, c.b], name: "Inpainted", recipe: c.recipe, notes: c.notes };
   ed.candidates = ed.candidates.filter((x) => x.slot !== c.slot || x.b <= c.a || x.a >= c.b);
   ed.src = WORK;
   ed.other = null;
-  commit({ history: [...ed.state.history, { slot: +ed.slot, range: [c.a, c.b], name: "Inpainted", recipe: c.recipe }] }, { notes }, passageNotes(c, notes));
+  lay({ clips: [...ed.chart.clips, clip] }, [clip]);
   toast("Accepted. Undo brings the old passage back.");
 }
 
@@ -505,7 +622,7 @@ function frame() {
       nextHit++;
     }
     ed.cursor = now - ed.first;
-    if (!timeline.drag) timeline.reveal(now, true);
+    if (!timeline.drag && !tracks.drag) timeline.reveal(now, true);
   }
   edRing.paused = audio.paused;
   const now = ed.first + ed.cursor, beat = secToBeat(ed.bpms, ed.cursor);
@@ -536,7 +653,7 @@ const addDifficulty = guard(async () => {
   if (!await ask("Add a difficulty", ["Starts empty, on the same timing.", el("div", { className: "pair" }, field("Difficulty", slot), field("Level", level))], [["Cancel", false], ["Add", true, true]])) return;
   const { bpms } = ed;
   ed.src = WORK;
-  commit({ charts: { ...ed.state.charts, [slot.value]: { level: level.value, des: "", bpms, end: null, notes: [] } } });
+  commit({ charts: { ...ed.state.charts, [slot.value]: { level: level.value, des: "", bpms, end: null, notes: [], base: [], clips: [] } } });
   ed.slot = slot.value;
   refresh();
 });
@@ -546,7 +663,7 @@ const sameRecipe = (a, b) => a.recipe ? JSON.stringify(a.recipe) === JSON.string
 const colorOf = (x) => { const i = ed.takes.findIndex((t) => sameRecipe(t, x)); return i < 0 ? PLAIN : TRACK_COLORS[i % TRACK_COLORS.length]; };
 
 function renderSources() {
-  const fill = (b, name, detail, src) => { b.replaceChildren(el("b", { textContent: name }), el("small", { textContent: detail })); b.onclick = () => listenTo(src); b.setAttribute("aria-current", !!isHeard(src)); return b; };
+  const fill = (b, name, detail, src) => { b.replaceChildren(el("b", { textContent: name }), el("small", { textContent: detail })); b.onclick = () => { listenTo(src); timeline.canvas.focus({ preventScroll: true }); }; b.setAttribute("aria-current", !!isHeard(src)); return b; };
   ed.tracks = [];
   const row = (src, name, detail, notes, extra) => {
     const color = src.take ? colorOf(src.take) : PLAIN, li = el("li", {}, fill(el("button"), name, detail, src), ...extra);
@@ -573,10 +690,10 @@ function renderSources() {
     }), ...(hidden ? [el("li", { className: "hint", textContent: `${plural(hidden, "take")} without a ${slotName(ed.slot)} chart` })] : []));
   $("ed-no-tracks").hidden = $("ed-sources").childElementCount > 0;
   $("ed-tracks").style.height = `${ed.tracks.length * TRACK}px`;
-  const used = ed.state.history.filter((h) => h.slot === +ed.slot);
-  ed.clips = used.map((h) => ({ range: h.range, color: colorOf(h) }));
-  $("ed-history").replaceChildren(...(used.length ? [el("h3", { textContent: "Passages used" }), el("ul", {}, ...used.map((h) =>
-    el("li", { title: recipeText(h.recipe) }, el("b", { textContent: `${barBeat(h.range[0])} – ${barBeat(h.range[1])}` }), ` ${h.name}${h.recipe && h.name === "Inpainted" ? ` · seed ${h.recipe.seed}` : ""}`)))] : []));
+  const used = ed.chart.clips;
+  ed.clips = used.map((clip) => ({ clip, color: colorOf(clip) }));
+  $("ed-history").replaceChildren(...(used.length ? [el("h3", { textContent: "Clips" }), el("ul", {}, ...used.map((h) =>
+    el("li", { title: recipeText(h.recipe) }, el("button", { className: "link", onclick: () => { ed.work(); ed.pick([h]); timeline.reveal(ed.first + secs(h.range)[0]); } }, el("b", { textContent: `${barBeat(h.range[0])} – ${barBeat(h.range[1])}` }), ` ${h.name}${h.recipe && h.name === "Inpainted" ? ` · seed ${h.recipe.seed}` : ""}`))))] : []));
 }
 
 function swapTake(take, next) {
@@ -590,11 +707,15 @@ function renderPassage() {
   const host = $("ed-passage"), { src } = ed, banner = $("ed-banner");
   banner.hidden = src === WORK;
   if (src !== WORK) banner.textContent = src.kind === "take" ? `Listening to ${src.take.name}` : "Listening to a candidate inside your chart";
-  if (!ed.range) return host.replaceChildren(el("h3", { textContent: "Passage" }), el("p", { className: "hint", textContent: "Drag along a track, the bar numbers or the waveform to pick a passage. Then loop it, switch tracks to compare, or have it rewritten." }));
+  if (!ed.range) return host.replaceChildren(el("h3", { textContent: "Passage" }), el("p", { className: "hint", textContent: "Scrub on the ruler. Mark In / Out with I and O, or drag across the waveform or a take. Drag either edge to trim." }));
   const [a, b] = ed.range, whole = Number.isInteger(+(a).toFixed(3)) && Number.isInteger(+(b).toFixed(3));
   const parts = [el("h3", { textContent: "Passage" }), el("p", { className: "span" }, el("b", { textContent: `${barBeat(a)} – ${barBeat(b)}` }), ` ${plural(+(b - a).toFixed(3), "beat")}`)];
-  if (!whole) parts.push(el("button", { textContent: "Round to whole beats", onclick: () => { ed.range = [Math.floor(a + 1e-6), Math.ceil(b - 1e-6)]; ed.sel = new Set(ed.notes.filter((n) => inside(n, ...secs(ed.range)))); renderPassage(); renderInspector(); } }));
-  if (src.kind === "take") parts.push(el("button", { className: "primary", textContent: "Use this passage in my chart", onclick: useTake }));
+  if (src.kind !== "candidate") {
+    parts.push(el("button", { textContent: "Clear In / Out (Esc)", onclick: clearMarks }));
+    if (!whole) parts.push(el("button", { textContent: "Round to whole beats", onclick: () => ed.setRange(Math.floor(a + 1e-6), Math.ceil(b - 1e-6)) }));
+  }
+  if (src.kind === "take") parts.push(el("button", { className: "primary", textContent: "Overwrite in place (Enter)", onclick: () => ed.use() }),
+    el("p", { className: "hint", textContent: "Drag the marked take onto My chart to overwrite elsewhere. Hold Shift to lock timing. Red means a hold or slide crosses an edge." }));
   if (src.kind === "candidate") {
     parts.push(el("p", { className: "recipe", textContent: recipeText(src.recipe) }), el("p", { className: "hint", textContent: src.notes.length ? `${plural(src.notes.length, "note")}, heard with ${LEAD} beats on each side.` : "The model left this passage empty." }),
       el("div", { className: "open" }, el("button", { className: "primary", textContent: "Accept", onclick: () => accept(src) }), el("button", { textContent: "Discard", onclick: () => discard(src) })));
@@ -629,6 +750,9 @@ function number(text) {
 
 function renderInspector() {
   const host = $("ed-inspector"), sel = [...ed.sel], focus = document.activeElement?.dataset?.key;
+  if (!sel.length && ed.picked.length) return host.replaceChildren(el("h3", { textContent: ed.picked.length > 1 ? plural(ed.picked.length, "clip") : ed.picked[0].name }),
+    el("p", { className: "hint", textContent: "Drag to move, or drag an edge to trim. Alt+←/→ moves by one snap step, Shift+click picks several. Deleting brings back what is underneath. A ripple also moves everything after it: Ctrl+drag an edge, or Shift+Delete." }),
+    el("div", { className: "open" }, el("button", { textContent: "Copy", onclick: copy }), el("button", { textContent: "Delete", onclick: removeSelected }), el("button", { textContent: "Ripple delete", onclick: ed.rippleDelete })));
   if (!sel.length) return host.replaceChildren(el("h3", { textContent: "Notes" }), el("p", { className: "hint", textContent: "Pick a tool, then click the ring or a lane. Or press 1–8 to add notes at the cursor, even while the song plays. Press the number again to take a note away." }));
   const key = (k, e) => { e.dataset.key = k; return e; };
   const num = (k, label, value, apply, min = 0) => {
@@ -714,7 +838,7 @@ const details = guard(async () => {
   const tempo = one ? +bpm.value : c.bpms[0][2], start = +first.value;
   if (!(tempo > 0) || first.value === "" || !Number.isFinite(start)) return toast("Enter a BPM above 0 and a first beat in seconds.");
   const patch = { level: level.value, des: des.value };
-  if (one && tempo !== c.bpms[0][2]) { patch.bpms = [[0, 0, tempo]]; patch.notes = c.notes.map((n) => retime(n, patch.bpms, n.beat, c.bpms)); patch.end = null; }
+  if (one && tempo !== c.bpms[0][2]) { patch.bpms = [[0, 0, tempo]]; const move = (notes) => notes.map((n) => retime(n, patch.bpms, n.beat, c.bpms)); patch.base = move(c.base); patch.clips = c.clips.map((k) => ({ ...k, notes: move(k.notes) })); patch.end = null; }
   commit({ title: title.value.trim() || s.title, artist: artist.value.trim(), first: start }, patch);
 });
 
@@ -781,7 +905,7 @@ function ringPos(e) {
 $("ed-ring").onpointerdown = (e) => {
   const pos = ringPos(e);
   if (!pos || e.button) return;
-  if (ed.tool === "select") {
+  if (["select", "razor"].includes(ed.tool)) {
     const n = ed.notes.filter((n) => n.pos === pos).sort((a, b) => Math.abs(a.t - ed.cursor) - Math.abs(b.t - ed.cursor))[0];
     return ed.select(n && Math.abs(n.t - ed.cursor) < 0.5 ? [n] : []);
   }
@@ -796,19 +920,34 @@ function cycle(by) {
   $("ed-sources").children[at - 1]?.scrollIntoView({ block: "nearest" });
 }
 
+function markAtCursor(out) {
+  const beat = snap(secToBeat(ed.bpms, ed.cursor)), [a, b] = ed.range ?? [0, 0];
+  if (out) ed.setRange(a < beat ? a : 0, beat);
+  else ed.setRange(beat, b);
+}
+
+function clearMarks() {
+  ed.anchor = null;
+  ed.sel.clear();
+  ed.setRange(null);
+}
+
 const KEYS = {
-  Space: playEditor, KeyQ: () => setTool("select"), KeyW: () => setTool("tap"), KeyE: () => setTool("hold"), KeyR: () => setTool("slide"), KeyT: () => setTool("touch"), KeyY: () => setTool("touch_hold"),
+  Space: playEditor, KeyQ: () => setTool("select"), KeyW: () => setTool("tap"), KeyE: () => setTool("hold"), KeyR: () => setTool("slide"), KeyT: () => setTool("touch"), KeyY: () => setTool("touch_hold"), KeyC: () => setTool("razor"),
   KeyB: () => flag("brk", isButton), KeyX: () => flag("ex", isButton), KeyF: () => flag("firework", (n) => !isButton(n)),
   KeyL: () => $("ed-loop").click(), KeyV: () => listenTo(ed.src === WORK ? ed.other ?? WORK : WORK), Delete: removeSelected, Backspace: removeSelected,
   ArrowUp: () => cycle(-1), ArrowDown: () => cycle(1),
-  Escape: () => { if (ed.pending) { ed.pending = null; renderTools(); } else if (ed.sel.size) ed.select([]); else ed.setRange(null); },
+  KeyI: () => markAtCursor(false), KeyO: () => markAtCursor(true),
+  Equal: () => ed.setZoom(Math.log2(timeline.zoom) + 0.5), Minus: () => ed.setZoom(Math.log2(timeline.zoom) - 0.5),
+  Escape: () => { if (tracks.drag) tracks.end(); else if (timeline.drag) timeline.cancel(); else if (ed.pending) { ed.pending = null; renderTools(); } else clearMarks(); },
   Home: () => { ed.seek(ed.first); timeline.reveal(ed.first); }, End: () => { ed.seek(ed.length); timeline.reveal(ed.length); },
   BracketLeft: () => { $("ed-snap").selectedIndex = Math.max(0, $("ed-snap").selectedIndex - 1); }, BracketRight: () => { $("ed-snap").selectedIndex = Math.min(8, $("ed-snap").selectedIndex + 1); },
 };
-const CTRL = { KeyZ: (e) => e.shiftKey ? redo() : undo(), KeyY: redo, KeyS: save, KeyC: copy, KeyV: paste, KeyX: () => { copy(); removeSelected(); }, KeyA: () => ed.select(ed.notes) };
+const CTRL = { KeyZ: (e) => e.shiftKey ? redo() : undo(), KeyY: redo, KeyS: save, KeyC: copy, KeyV: paste, KeyX: () => { copy(); removeSelected(); }, KeyK: () => ed.razor(secToBeat(ed.bpms, ed.cursor)), KeyA: () => ed.select(ed.notes) };
 
 addEventListener("keydown", (e) => {
   if (!editing() || $("dialog").open) return;
+  if ((tracks.drag || timeline.drag) && e.code !== "Escape") return;
   const typing = e.target.closest("input:not([type=checkbox], [type=range]), select");
   if (typing && !(e.ctrlKey && e.code === "KeyS")) { if (e.key === "Escape") e.target.blur(); return; }
   const arrow = { ArrowLeft: -1, ArrowRight: 1 }[e.code], digit = /^(Digit|Numpad)([0-8])$/.exec(e.code)?.[2];
@@ -817,6 +956,7 @@ addEventListener("keydown", (e) => {
   else if (e.altKey) run = arrow ? () => nudge(arrow * ed.step) : { ArrowUp: () => writable() && change((n) => rotate(n, -1)), ArrowDown: () => writable() && change((n) => rotate(n, 1)) }[e.code];
   else if (arrow) run = () => step(arrow, e.shiftKey);
   else if (digit) run = () => { const touch = ed.tool.startsWith("touch"); if (!e.repeat && (touch || digit !== "0")) enterButton(!touch ? digit : digit === "0" ? "C" : ed.group + digit); };
+  else if (e.shiftKey && ["Delete", "Backspace"].includes(e.code)) run = ed.rippleDelete;
   else run = KEYS[e.code];
   if (e.code === "Enter" && !e.repeat && !e.target.closest("button, summary")) run = ed.use;
   if (run) { e.preventDefault(); run(); }

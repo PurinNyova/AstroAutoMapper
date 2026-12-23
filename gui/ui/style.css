@@ -254,7 +254,6 @@ kbd { font: 600 11px var(--digits); color: var(--muted); border: 1px solid var(-
 .track-main .open button { padding: 5px 7px; font-size: 12px; }
 .tracks { max-height: 18vh; overflow-y: auto; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .tracks > .hint { grid-column: 1 / -1; padding: 12px; }
-#ed-timeline.drop { outline: 2px solid var(--text); }
 #ed-sources .mini { position: absolute; right: 26px; top: 3px; background: var(--field); }
 #ed-sources .mini:last-child { right: 2px; }
 #ed-sources li:hover, #ed-sources li:has([aria-current="true"]) { background: var(--field); }
@@ -269,6 +268,7 @@ kbd { font: 600 11px var(--digits); color: var(--muted); border: 1px solid var(-
 li:hover .mini, .mini:focus-visible, .leg .mini { opacity: 1; }
 #ed-history h3 { margin-bottom: 6px; }
 #ed-history li { font-size: 12.5px; color: var(--muted); }
+#ed-history .link { background: none; padding: 2px 0; font: inherit; color: inherit; text-align: left; }
 #ed-history b { font: 600 12.5px var(--digits); color: var(--text); }
 
 .field { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: radial-gradient(circle at 50% 54%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 60%); }
@@ -299,7 +299,7 @@ progress { width: 110px; height: 5px; accent-color: var(--accent); }
 #editor .transport select { width: auto; margin: 0; height: 30px; }
 #editor .play { width: 38px; height: 38px; flex: none; }
 #editor .play svg { width: 16px; }
-#ed-timeline { height: clamp(190px, 28vh, 320px); }
+#ed-timeline { height: clamp(212px, 30vh, 342px); }
 
 dialog { margin: auto; border: 0; border-radius: 14px; background: var(--panel); color: var(--text); padding: 24px; width: min(480px, 90vw); max-height: 90vh; }
 dialog::backdrop { background: #080a10b3; }

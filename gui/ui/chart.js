@@ -82,6 +82,55 @@ const inside = (n, a, b) => n.t >= a - EPS && n.t < b - EPS;
 const crossing = (notes, a, b) => notes.filter((n) => [a, b].some((edge) => n.t < edge - EPS && endOf(n) > edge + EPS));
 const splice = (notes, incoming, a, b) => sortNotes([...notes.filter((n) => !inside(n, a, b)), ...incoming.filter((n) => inside(n, a, b))]);
 
+// ---------- clips: { range: [beat, beat], name, recipe, notes }, later ones on top of earlier ones and of the base notes.
+// A clip keeps the notes outside its range too, so an edge can be dragged back out.
+function owner(clips, bpms) {
+  const spans = clips.map((c) => [c, ...c.range.map((b) => beatToSec(bpms, b))]).reverse();
+  return (t) => spans.find(([, a, b]) => inside({ t }, a, b))?.[0];
+}
+
+function compose(base, clips, bpms) {
+  const of = owner(clips, bpms);
+  return sortNotes([...base.filter((n) => !of(n.t)), ...clips.flatMap((c) => c.notes.filter((n) => of(n.t) === c))]);
+}
+
+// Puts an edit of the composed notes back into the layers it touches.
+function relayer({ base, clips, bpms, notes: old }, notes) {
+  const had = new Set(old), now = new Set(notes), gone = new Set(old.filter((n) => !now.has(n))), fresh = notes.filter((n) => !had.has(n)), of = owner(clips, bpms);
+  const edit = (layer, clip) => {
+    const added = fresh.filter((n) => of(n.t) === clip);
+    return added.length || layer.some((n) => gone.has(n)) ? sortNotes([...layer.filter((n) => !gone.has(n)), ...added]) : layer;
+  };
+  return { notes, base: edit(base), clips: clips.map((c) => { const own = edit(c.notes, c); return own === c.notes ? c : { ...c, notes: own }; }) };
+}
+
+// Cuts the clip at a beat in two, or null on an existing edge. Where there is no clip, the bare chart there becomes two clips.
+function razor({ base, clips, bpms }, beat, step) {
+  const clip = owner(clips, bpms)(beatToSec(bpms, beat)), halves = (c) => [{ ...c, range: [c.range[0], beat] }, { ...c, range: [beat, c.range[1]] }];
+  if (clip) return beat - clip.range[0] < 1e-6 ? null : { base, clips: clips.flatMap((c) => c === clip ? halves(c) : [c]) };
+  const last = Math.max(beat + step, Math.ceil(secToBeat(bpms, Math.max(0, ...base.map(endOf))) / 4 - 1e-6) * 4);
+  const a = Math.max(0, ...clips.map((c) => c.range[1]).filter((b) => b <= beat + 1e-6)), next = clips.map((c) => c.range[0]).filter((b) => b > beat);
+  if (beat - a < 1e-6) return null;
+  const range = [a, next.length ? Math.min(...next) : last], span = range.map((b) => beatToSec(bpms, b));
+  return { base: base.filter((n) => !inside(n, ...span)), clips: [...clips, ...halves({ range, name: "My chart", recipe: null, notes: base.filter((n) => inside(n, ...span)) })] };
+}
+
+// Moves everything from a beat on by some beats, whatever layer it is in. Moving earlier removes what was in between.
+// grow is the clip whose edge at that beat opens the space, and fills it.
+function ripple({ base, clips, bpms }, beat, by, grow) {
+  const cut = beat + Math.min(by, 0), from = beatToSec(bpms, beat) - EPS, until = beatToSec(bpms, cut) - EPS, tiny = 1e-6;
+  const move = (notes) => notes.map((n) => retime(n, bpms, n.beat + by));
+  return {
+    base: sortNotes([...base.filter((n) => n.t < until), ...move(base.filter((n) => n.t >= from))]),
+    clips: clips.flatMap((c) => {
+      const [a, b] = c.range;
+      if (c === grow && by > 0) return [{ ...c, range: [a, b + by], notes: a < beat - tiny ? c.notes : move(c.notes) }];
+      if (b <= cut + tiny) return [c];
+      return [...(a < cut - tiny ? [{ ...c, range: [a, cut] }] : []), ...(b > beat + tiny ? [{ ...c, range: [Math.max(a, beat) + by, b + by], notes: move(c.notes) }] : [])];
+    }),
+  };
+}
+
 // Smallest passage around [a, b) that no hold or slide in any of the charts crosses.
 function expand(charts, a, b) {
   for (;;) {
@@ -162,6 +211,6 @@ function slidePath(n, slide) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { beatToSec, secToBeat, sameTempo, flatten, toGroups, retime, rotate, addNotes, crossing, splice, expand, align,
+  module.exports = { beatToSec, secToBeat, sameTempo, flatten, toGroups, retime, rotate, addNotes, crossing, splice, expand, align, compose, relayer, razor, ripple,
     inpaintProblem, legalEnds, legalMids, makeSegment, slidePath, xy, endOf, REL_END };
 }

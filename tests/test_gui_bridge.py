@@ -46,6 +46,17 @@ def test_edit_and_export_keeps_everything_else(adx, tmp_path):
     assert adx.read_bytes() == before
 
 
+def test_clips_reopen_until_the_chart_changes_elsewhere(adx):
+    song = project.open_song(str(adx))
+    clips = {"base": [], "clips": [{"range": [0, 4], "name": "Take", "recipe": None, "notes": []}]}
+    project.save(song["folder"], "曲", "x", 0.5, {"5": {"level": "13", "des": "me", "chart": edited(song, "5")}}, [], [], {"5": clips})
+    again = project.read(song["folder"])
+    assert again["layers"]["5"]["clips"] == clips["clips"] and not again["detached"]
+    data = project.OUT / song["folder"] / "maidata.txt"
+    data.write_text(data.read_text(encoding="utf-8").replace("(120)", "(121)"), encoding="utf-8")
+    assert project.read(song["folder"])["layers"] == {} and project.read(song["folder"])["detached"]
+
+
 def test_note_added_after_the_end_marker_survives(adx):
     song = project.open_song(str(adx))
     c = song["charts"]["4"]

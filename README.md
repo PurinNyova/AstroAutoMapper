@@ -40,8 +40,20 @@ you don't touch keep their exact text.
 - **Tracks:** **Generate tracks** writes several versions at once, by seed or one per model, and stacks them under your
   chart. Other `.adx` files and folders can be tracks too. Click a track or press the up and down arrows to hear it at the
   same playback position; `V` flips back to your chart. Hover its name for the checkpoints, hashes, percentages and seed.
-- **Splicing:** drag along a track to pick a passage, then drag the passage up into your chart, or press `Enter`. The
-  waveform shows in colour which track each passage came from.
+- **Timeline:** drag the ruler to scrub. Drag across the waveform or a take, or press `I` and `O` at the playhead to
+  mark a passage. Drag either edge to trim, `Esc` to clear. Zoom with `-` / `=` or `Alt` / `Ctrl` + wheel.
+- **Clips:** everything you drop stays a clip on the strip under the waveform, also after saving. Drag it to move it, or an
+  edge to trim it; dragging an edge back out brings back more of the take. Clips lie on top of your chart, so moving or
+  deleting one (`Delete`) brings back what is under it. The razor (`C`, or `Ctrl`+`K` at the playhead) cuts a clip in two,
+  and also cuts your own chart into clips. Notes you edit inside a clip move with it.
+  `Shift`+click picks several clips to move, copy (`Ctrl`+`C` / `V`) or delete together. Edges snap to other clips, then to the grid.
+- **Ripple:** `Shift`+`Delete` takes the picked clips or the marked passage out and pulls everything after it earlier;
+  `Ctrl`+drag on a clip's edge trims it and moves everything after it along. The song does not move, so check the timing.
+- **Splicing:** the main lanes always show your chart while the ring previews the selected track. Press `Enter` to
+  overwrite at the same time, or drag the marked take onto the lanes to preview and overwrite elsewhere. You can also
+  drag along a take and then straight up in one gesture. Hold `Shift`
+  during the drop to keep the original timing. Red warns about a cut hold or slide. Rewrites stay at their original beats.
+  Each clip has the colour of the track it came from.
 - **Rewriting:** pick 1–16 whole beats and let any model or B/C blend [rewrite them](docs/inpainting.md). A passage that would cut a hold or slide is never replaced;
   the app offers to grow it instead.
 - **Keys:** `Q W E R T Y` pick a tool, `1`-`8` add or remove a note at the cursor (`0` is the centre touch; slides take

@@ -29,6 +29,39 @@ test("splice replaces only the passage and keeps the very same outside notes", (
   assert.ok(out[0] === work[0] && out[4] === work[3]);
 });
 
+test("clips cover the chart, and moving or removing one brings back what was under it", () => {
+  const base = [0, 1, 2, 3].map((b) => note(b)), clip = { range: [1, 3], notes: [1, 2, 3].map((b) => note(b, "7")) };
+  const seen = (clips) => c.compose(base, clips, FLAT).map((n) => n.pos).join("");
+  assert.deepEqual([seen([clip]), seen([{ ...clip, range: [1, 4] }]), seen([])], ["1771", "1777", "1111"]);
+});
+
+test("an edit goes to the clip it is in, and the notes hidden under it stay", () => {
+  const base = [0, 1, 2].map((b) => note(b)), clip = { range: [1, 3], notes: [note(1, "7")] };
+  const chart = { base, clips: [clip], bpms: FLAT, notes: c.compose(base, [clip], FLAT) }, extra = note(2, "5");
+  const r = c.relayer(chart, [chart.notes[0], extra]);
+  assert.ok(r.base === base);
+  assert.deepEqual(r.clips[0].notes, [extra]);
+});
+
+test("the razor halves a clip, and lifts the bare chart into two", () => {
+  const base = [0, 1, 2, 5].map((b) => note(b)), cut = c.razor({ base, clips: [], bpms: FLAT }, 2, 0.25);
+  assert.deepEqual([cut.base.length, cut.clips.map((x) => x.range)], [0, [[0, 2], [2, 8]]]);
+  assert.deepEqual(c.compose(cut.base, cut.clips, FLAT), base);
+  assert.deepEqual(c.razor({ ...cut, bpms: FLAT }, 4, 0.25).clips.map((x) => x.range), [[0, 2], [2, 4], [4, 8]]);
+  assert.equal(c.razor({ ...cut, bpms: FLAT }, 2, 0.25), null);
+});
+
+test("a ripple moves every layer after the beat, and moving earlier takes out what was between", () => {
+  const base = [0, 1, 2, 5].map((b) => note(b)), clips = [{ range: [1, 3], notes: [note(2, "7")] }, { range: [4, 6], notes: [note(4, "7")] }];
+  const back = c.ripple({ base, clips, bpms: FLAT }, 3, -2), on = c.ripple({ base, clips, bpms: FLAT }, 2, 1);
+  assert.deepEqual([back.base.map((n) => n.beat), back.clips.map((x) => x.range), back.clips[0].notes[0].beat], [[0, 3], [[2, 4]], 2]);
+  assert.deepEqual([on.base.map((n) => n.beat), on.clips.map((x) => x.range)], [[0, 1, 3, 6], [[1, 2], [3, 4], [5, 7]]]);
+  const grown = c.ripple({ base, clips, bpms: FLAT }, 3, 1, clips[0]);
+  assert.deepEqual([grown.clips.map((x) => x.range), grown.clips[0].notes === clips[0].notes], [[[1, 4], [5, 7]], true]);
+  const left = c.ripple({ base, clips, bpms: FLAT }, 1, 1, clips[0]);
+  assert.deepEqual([left.clips[0].range, left.clips[0].notes[0].beat], [[1, 4], 3]);
+});
+
 test("a hold or slide over an edge is found, and expanding includes whole actions", () => {
   const hold = note(0, "1", { kind: "hold", dur: 1 }), s = slide(3, 0.5, 1);   // ends at 3 s
   const next = note(5, "2", { kind: "hold", dur: 1 });                          // 2.5 s to 3.5 s

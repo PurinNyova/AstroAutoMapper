@@ -144,7 +144,10 @@ def read(folder: str) -> dict:
             c["flags"] = dict(check(parse_chart(c["text"]), c["level"]))
     side = json.loads((d / "editor.json").read_text(encoding="utf-8")) if (d / "editor.json").exists() else {}
     t = track(d)
-    return {**song, "folder": folder, "title": meta.get("title", folder), "artist": meta.get("artist", ""),
+    # clips describe the chart as it was saved, so they only count while its text is still the same
+    saved = side.get("layers", {})
+    layers = {s: x for s, x in saved.items() if song["charts"].get(s, {}).get("text", "").split() == x["text"].split()}
+    return {**song, "layers": layers, "detached": len(layers) < len(saved), "folder": folder, "title": meta.get("title", folder), "artist": meta.get("artist", ""),
             "first": float(meta.get("first") or 0), "audio": t and str(t.resolve()), "audioId": t and sha(t),
             "project": bool(side), "takes": [parsed(x) for x in side.get("takes", [])], "history": side.get("history", [])}
 
@@ -238,8 +241,10 @@ def blank(audio: str, title: str, artist: str, bpms: list, first: float, slot: i
         raise
 
 
-def save(folder: str, title: str, artist: str, first: float, charts: dict, takes: list, history: list) -> dict:
-    """charts: {slot: {level, des, chart}}; chart is None for an untouched difficulty, whose text is kept as it was."""
+def save(folder: str, title: str, artist: str, first: float, charts: dict, takes: list, history: list,
+         layers: dict | None = None) -> dict:
+    """charts: {slot: {level, des, chart}}; chart is None for an untouched difficulty, whose text is kept as it was.
+    layers: {slot: {base, clips}}, what the editor composed a chart from; only the editor reads it."""
     d = OUT / folder
     pairs = read_maidata(d / "maidata.txt")
     meta = dict(pairs)
@@ -268,7 +273,8 @@ def save(folder: str, title: str, artist: str, first: float, charts: dict, takes
         if not k.startswith("inote") and re.search(r"[\r\n]", v) and k in ("title", "artist"):
             raise ValueError(f"{k} must be a single line")
     side = json.loads((d / "editor.json").read_text(encoding="utf-8"))
-    write_side(d, {**side, "takes": takes, "history": history})
+    write_side(d, {**side, "takes": takes, "history": history,
+                   "layers": {s: {**x, "text": meta[f"inote_{s}"]} for s, x in (layers or {}).items()}})
     write_atomic(d / "maidata.txt", write_maidata(pairs))
     return {"flags": flags}
 
